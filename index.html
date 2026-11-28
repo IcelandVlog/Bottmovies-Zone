@@ -68,6 +68,14 @@ if (location.protocol !== 'file:') { document.write('<base href="/">'); }
 </head>
 
 <body data-category="all">
+<!-- Page loading card: shown while movie data loads from the database -->
+<div id="siteLoader" aria-live="polite" role="status">
+    <div class="site-loader-card">
+        <img class="site-loader-logo" src="logo.png" alt="Bott Movies">
+        <div class="site-loader-text">Loading movies...</div>
+    </div>
+</div>
+<script>setTimeout(function () { var el = document.getElementById('siteLoader'); if (el) el.classList.add('is-hidden'); }, 15000);</script>
 
 <header class="main-header">
 <div class="top-bar">

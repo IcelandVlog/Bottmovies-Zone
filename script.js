@@ -526,8 +526,8 @@ const supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 const DOWNLOAD_HEADER_ICON = '⚡';
 
 const DEFAULT_FAST_SERVERS = [
-    // { label: "Server 01: Terabox Link To Fast Downloader WEB", link: "https://1024teradownloader.com/" },
-    { label: "Server 01: Terabox Link To Fast Downloader WEB", link: "https://teraboxdl.site/" }
+    { label: "Server 01: Terabox Link To Video Downloader", link: "https://sechno.com/tools/terabox-downloader" },
+    { label: "Server 02: Terabox Link To Fast Downloader WEB", link: "https://teraboxdl.site" }
 ];
 
 const CATEGORY_ALIAS_MAP = {
@@ -546,6 +546,14 @@ function normalizeCategorySlug(slug) {
 
 var allMovies = []; 
 var moviesDataLoaded = false;
+
+// Page loading card hide (fades out, then removed)
+function hideSiteLoader() {
+    const el = document.getElementById('siteLoader');
+    if (!el) return;
+    el.classList.add('is-hidden');
+    setTimeout(() => el.remove(), 450);
+}
 var allDeletedMovies = [];
 var allLinkAlerts = [];
 const TRASH_RETENTION_DAYS = 30;
@@ -1125,7 +1133,7 @@ async function fetchMoviesFromSupabase() {
             // Split into active content and soft-deleted (recycle bin) content
             allMovies = parsedAll.filter(m => !m.deleted_at);
             allDeletedMovies = parsedAll.filter(m => !!m.deleted_at);
-            moviesDataLoaded = true; // data সফলভাবে লোড হয়ে গেছে — এরপর থেকে "No content found" দেখানো যাবে
+            moviesDataLoaded = true; hideSiteLoader(); // data সফলভাবে লোড হয়ে গেছে — এরপর থেকে "No content found" দেখানো যাবে
 
             // Auto-purge items that have been in the recycle bin longer than the retention period
             purgeExpiredTrash();
@@ -1204,7 +1212,7 @@ async function fetchMoviesFromSupabase() {
             }
         } else {
             console.warn('No movies found in database.');
-            moviesDataLoaded = true; 
+            moviesDataLoaded = true; hideSiteLoader(); 
         }
     } catch (err) {
         console.error('Unexpected error loading database:', err);
