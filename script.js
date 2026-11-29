@@ -527,7 +527,7 @@ const DOWNLOAD_HEADER_ICON = '⚡';
 
 const DEFAULT_FAST_SERVERS = [
     { label: "Server 01: Terabox Link To Video Downloader WEB", link: "https://sechno.com/tools/terabox-downloader" },
-    { label: "Server 02: Terabox Link To Video Downloader WEB", link: "https://teraboxdl.site" }
+    { label: "Server 02: Terabox Link To Fast Downloader WEB", link: "https://teraboxdl.site" }
 ];
 
 const CATEGORY_ALIAS_MAP = {
@@ -2175,7 +2175,7 @@ async function resolveTmdbMatch(movie) {
             if (candidates.length > 0) {
                 const normalize = (s) => String(s || '').toLowerCase().trim();
                 const cleanQueryNorm = normalize(cleanQuery);
-                const match = candidates
+                const ranked = candidates
                     .map(item => {
                         const itemTitle = item.media_type === 'tv' ? item.name : item.title;
                         const itemDate = item.media_type === 'tv' ? item.first_air_date : item.release_date;
@@ -2193,9 +2193,22 @@ async function resolveTmdbMatch(movie) {
                         matchScore += Math.min(item.popularity || 0, 50) / 50 * 10;
                         return { item, matchScore };
                     })
-                    .sort((a, b) => b.matchScore - a.matchScore)[0].item;
-                matchId = match.id;
-                mediaType = match.media_type === 'tv' ? 'tv' : 'movie';
+                    .sort((a, b) => b.matchScore - a.matchScore);
+                // Shudhu tokhoni match nebo jokhon title mile jay (exact, othoba year-sho close title).
+                // Age top result-i jor kore nita, fole onno title-er content-o TMDB id peye poster/title bodle jeto.
+                const top = ranked[0] ? ranked[0].item : null;
+                if (top) {
+                    const topTitle = normalize(top.media_type === 'tv' ? top.name : top.title);
+                    const topDate = top.media_type === 'tv' ? top.first_air_date : top.release_date;
+                    const topYear = topDate ? topDate.slice(0, 4) : null;
+                    const exact = topTitle === cleanQueryNorm;
+                    const closeTitle = cleanQueryNorm.length >= 4 && (topTitle.includes(cleanQueryNorm) || cleanQueryNorm.includes(topTitle));
+                    const yearOk = !!yearHint && topYear === yearHint;
+                    if (exact || (closeTitle && yearOk)) {
+                        matchId = top.id;
+                        mediaType = top.media_type === 'tv' ? 'tv' : 'movie';
+                    }
+                }
             }
         }
     }
