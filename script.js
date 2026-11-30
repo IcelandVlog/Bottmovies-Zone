@@ -526,7 +526,7 @@ const supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 const DOWNLOAD_HEADER_ICON = '⚡';
 
 const DEFAULT_FAST_SERVERS = [
-    { label: "Server 01: Terabox Link To Video Downloader WEB", link: "https://sechno.com/tools/terabox-downloader" },
+    { label: "Server 01: Terabox Link To Video Downloader", link: "https://sechno.com/tools/terabox-downloader" },
     { label: "Server 02: Terabox Link To Fast Downloader WEB", link: "https://teraboxdl.site" }
 ];
 
@@ -4256,7 +4256,7 @@ function buildWatchPlayerInner(url, server, poster) {
     // Server 02: plain player, no loading panel
     if (server === 2) return `<iframe ${frameAttrs}></iframe>`;
     // Server 01: loading panel until the frame loads (ignores the early about:blank load within 1.5s)
-    return `<div class="watch-frame-wrap" data-started="${Date.now()}"><div class="watch-frame-loader" aria-live="polite"><span class="watch-loading-spinner"></span><span class="watch-frame-text">Loading player...</span><a class="watch-frame-slow watch-frame-open" href="${escapeAttr(url)}" target="_blank" rel="noopener noreferrer">Open in new tab</a></div><iframe ${frameAttrs} onload="if(Date.now()-Number(this.parentNode.dataset.started)>1500)this.parentNode.classList.add('is-loaded')"></iframe></div>`;
+    return `<div class="watch-frame-wrap" data-started="${Date.now()}"><div class="watch-frame-loader" aria-live="polite"><span class="watch-loading-spinner"></span><span class="watch-frame-text">Loading player...</span><a class="watch-frame-slow watch-frame-open" href="${escapeAttr(url)}" target="_blank" rel="noopener noreferrer">Open in new tab</a></div><iframe ${frameAttrs} onload="var w=this.parentNode;setTimeout(function(){w.classList.add('is-loaded')},Math.max(0,1500-(Date.now()-Number(w.dataset.started))))"></iframe></div>`;
 }
 function switchWatchServer(btnEl) {
     const box = btnEl.closest('.watch-box');
