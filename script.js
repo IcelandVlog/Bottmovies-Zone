@@ -582,7 +582,7 @@ function applyManualSerialPositions(list) {
     manualItems.forEach(item => {
         let pos = Math.round(item.display_order) - 1;
         if (Number.isNaN(pos) || pos < 0) pos = 0;
-        if (pos < pinnedAll.length) pos = pinnedAll.length; // pinned-er upore kakhono jabe na
+        // Manual Serial (1, 2, 3...) pinned/new content-er upore-o bosar jonno ekhane clamp kora hoy na
         if (pos > result.length) pos = result.length;
         result.splice(pos, 0, item);
     });
