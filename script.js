@@ -570,19 +570,20 @@ function applyManualSerialPositions(list) {
     // sob-sheye upore thakbe - manual Serial thakleo. Sheta-r nicher serial-wala content niche sorbe.
     const pinnedAll = list.filter(m => getPinDate(m))
         .sort((a, b) => String(getPinDate(b)).localeCompare(String(getPinDate(a))));
-    const pinnedIds = new Set(pinnedAll.map(m => m.id));
-    const autoItems = list.filter(m => m.display_order == null && !pinnedIds.has(m.id));
+    // Manual Serial thakle pinned/new content-o oi serial-e bosbe (pinned hole ignore hobe na)
+    const manualIdSet = new Set(list.filter(m => m.display_order != null).map(m => m.id));
+    const pinnedFree = pinnedAll.filter(m => !manualIdSet.has(m.id));
+    const autoItems = list.filter(m => m.display_order == null && !getPinDate(m));
     const manualItems = list
-        .filter(m => m.display_order != null && !pinnedIds.has(m.id))
+        .filter(m => m.display_order != null)
         .map((m, idx) => ({ m, idx })) // stable tie-break এর জন্য আগের index মনে রাখা
         .sort((a, b) => (a.m.display_order - b.m.display_order) || (a.idx - b.idx))
         .map(entry => entry.m);
 
-    const result = [...pinnedAll, ...autoItems];
+    const result = [...pinnedFree, ...autoItems];
     manualItems.forEach(item => {
         let pos = Math.round(item.display_order) - 1;
         if (Number.isNaN(pos) || pos < 0) pos = 0;
-        // Manual Serial (1, 2, 3...) pinned/new content-er upore-o bosar jonno ekhane clamp kora hoy na
         if (pos > result.length) pos = result.length;
         result.splice(pos, 0, item);
     });
@@ -11047,39 +11048,41 @@ async function updateMovieDisplayOrder(movie, rawValue, btn) {
         // নতুন Serial number বসানো হলে (খালি করে Auto করা নয়), সেই নাম্বার এবং তার পরের
         // নাম্বারগুলোতে যাদের আগে থেকে Serial ম্যানুয়ালি বসানো আছে, তাদের সবাইকে ১ ঘর করে
         // পিছিয়ে দেওয়া হচ্ছে - যাতে দুটো item একই Serial নাম্বার নিয়ে duplicate না হয়ে যায়।
+        // Manual serial-gulo sob shomoy 1,2,3... ferot thakbe (gap thakbe na).
+        // Ei item-take oi serial-e bosiye baki manual item-gulo serial onushare sajiye, jegulo bodle geche shegulo-i save hoy.
+        const others = allMovies
+            .filter(m => m.id !== movie.id && m.display_order != null)
+            .map((m, idx) => ({ m, idx }))
+            .sort((x, y) => (x.m.display_order - y.m.display_order) || (x.idx - y.idx))
+            .map(e => e.m);
+        let newOrder = others.slice();
         if (value !== null) {
-            const { data: toShift, error: shiftFetchError } = await supabaseClient
-                .from('movies')
-                .select('id, display_order')
-                .neq('id', movie.id)
-                .gte('display_order', value);
+            const pos = Math.min(Math.max(value - 1, 0), newOrder.length);
+            newOrder.splice(pos, 0, movie);
+        }
+        const changes = [];
+        newOrder.forEach((m, i) => {
+            if (m.id === movie.id) return;
+            if (m.display_order !== i + 1) changes.push({ item: m, want: i + 1 });
+        });
+        const movieNewOrder = value === null ? null : newOrder.indexOf(movie) + 1;
 
-            if (shiftFetchError) throw shiftFetchError;
-
-            if (toShift && toShift.length > 0) {
-                const shiftResults = await Promise.all(
-                    toShift.map(m =>
-                        supabaseClient.from('movies').update({ display_order: m.display_order + 1 }).eq('id', m.id)
-                    )
-                );
-                const shiftError = shiftResults.find(r => r.error);
-                if (shiftError) throw shiftError.error;
-
-                // মেমরিতে থাকা লিস্টেও (রি-ফেচ ছাড়াই) shift হওয়া নাম্বারগুলো আপডেট করে দাও
-                toShift.forEach(shifted => {
-                    const cached = allMovies.find(x => x.id === shifted.id);
-                    if (cached) cached.display_order = shifted.display_order + 1;
-                });
-            }
+        if (changes.length) {
+            const results = await Promise.all(
+                changes.map(c => supabaseClient.from('movies').update({ display_order: c.want }).eq('id', c.item.id))
+            );
+            const failed = results.find(r => r.error);
+            if (failed) throw failed.error;
+            changes.forEach(c => { c.item.display_order = c.want; });
         }
 
         const { error } = await supabaseClient
             .from('movies')
-            .update({ display_order: value })
+            .update({ display_order: movieNewOrder })
             .eq('id', movie.id);
         if (error) throw error;
 
-        movie.display_order = value;
+        movie.display_order = movieNewOrder;
         showToast('✅ Serial updated for "' + (movie.title || 'this item') + '"');
 
         // page reload chara-i live site-e (homepage grid) notun order shathe shathe dekhano
