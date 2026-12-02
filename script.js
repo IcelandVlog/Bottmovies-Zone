@@ -566,13 +566,11 @@ let currentPage = 1;
 // একাধিক item-এ একই serial দিলে, ছোট id / আগে processed হওয়া item আগে বসবে।
 function applyManualSerialPositions(list) {
     if (!Array.isArray(list)) return list;
-    // Pinned (notun content / link change / Update / notun episode, NEW_EPISODE_WINDOW_DAYS-er moddhe)
-    // sob-sheye upore thakbe - manual Serial thakleo. Sheta-r nicher serial-wala content niche sorbe.
+    // Recently updated / new content (pinned, serial nei) sob-sheye upore thakbe - manual serial-er age.
+    // Manual serial-wala content (1, 2, 3...) tarpor oi serial-e bosbe, ar auto content sheshe.
     const pinnedAll = list.filter(m => getPinDate(m))
         .sort((a, b) => String(getPinDate(b)).localeCompare(String(getPinDate(a))));
-    // Manual Serial thakle pinned/new content-o oi serial-e bosbe (pinned hole ignore hobe na)
-    const manualIdSet = new Set(list.filter(m => m.display_order != null).map(m => m.id));
-    const pinnedFree = pinnedAll.filter(m => !manualIdSet.has(m.id));
+    const topPinned = pinnedAll.filter(m => m.display_order == null);
     const autoItems = list.filter(m => m.display_order == null && !getPinDate(m));
     const manualItems = list
         .filter(m => m.display_order != null)
@@ -580,10 +578,12 @@ function applyManualSerialPositions(list) {
         .sort((a, b) => (a.m.display_order - b.m.display_order) || (a.idx - b.idx))
         .map(entry => entry.m);
 
-    const result = [...pinnedFree, ...autoItems];
+    const result = [...topPinned, ...autoItems];
+    const minPos = topPinned.length;
     manualItems.forEach(item => {
         let pos = Math.round(item.display_order) - 1;
         if (Number.isNaN(pos) || pos < 0) pos = 0;
+        if (pos < minPos) pos = minPos; // updated content upore thakle manual serial shetar niche bosbe
         if (pos > result.length) pos = result.length;
         result.splice(pos, 0, item);
     });
@@ -3291,7 +3291,9 @@ let downloadHTML = '';
                 // Also strip a leading "Download Link" prefix — series/season headers shouldn't show it
                 const cleanHeaderLabel = rawHeader.replace(/^⚡\s*/g, '').replace(/^Download Link\s*/i, '').replace(/\s*\[[^\]]*\]\s*$/, '').trim();
                 
-                const sizeText = it.size ? ` [${it.size}]` : '';
+                // ZIP scan theke ei item-er mot file size (sob file-er jog); na thakle admin-er deya size
+                const scannedZipBytes = Array.isArray(it.zipFiles) ? it.zipFiles.reduce((sum, f) => sum + (Number(f.size) || 0), 0) : 0;
+                const sizeText = scannedZipBytes ? ` [${formatZipBytes(scannedZipBytes)}]` : (it.size ? ` [${it.size}]` : '');
                 
                 const fileTypeLabel = getFileTypeBadge(it.link, `${sec.label || ''} ${it.quality || ''}`, it.fileType);
 
@@ -10210,8 +10212,38 @@ function showZipListingModal(listing, row) {
         // ZIP-gulo 1, 2, 3... serial pabe (scan-er order-e)
         const zipNumber = new Map();
         sections.forEach(sec => { if (!zipNumber.has(sec.zip)) zipNumber.set(sec.zip, zipNumber.size + 1); });
+
+        // Season onujayi group: folder/zip-er nam theke S01 / Season 1 detect kore, season-wise sajano
+        const seasonOf = sec => {
+            const text = sec.folder || sec.zip || '';
+            const m = text.match(/\bS(\d{1,2})\s*E\d/i) || text.match(/season\s*(\d{1,2})/i);
+            return m ? parseInt(m[1], 10) : 0;
+        };
+        sections.sort((a, b) => {
+            const sa = seasonOf(a), sb = seasonOf(b);
+            if (sa === 0 && sb !== 0) return 1;
+            if (sb === 0 && sa !== 0) return -1;
+            return sa - sb;
+        });
+
+        let lastSeasonShown = null;
         const firstSectionOf = new Set();
         sections.forEach(({ zip, folder, items }) => {
+            const sNo = seasonOf({ zip, folder });
+            if (sNo !== lastSeasonShown) {
+                if (lastSeasonShown !== null) html += '</div></div>';
+                // Season header: badge-style label; click korle oi season-er folder gulo show/hide hoy
+                // Season-er moddhe mot koto file ar koto size, oita header-e dekhano hobe
+                const stat = sections
+                    .filter(sec => seasonOf(sec) === sNo)
+                    .reduce((acc, sec) => {
+                        acc.count += sec.items.length;
+                        sec.items.forEach(it => { acc.bytes += Number(it.size) || 0; });
+                        return acc;
+                    }, { count: 0, bytes: 0 });
+                html += `<div class="zip-season-group"><div class="zip-season-head" role="button" tabindex="0" onclick="this.parentNode.classList.toggle('season-collapsed')"><span class="zip-season-icon"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><rect x="2" y="7" width="20" height="13" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 3l4 4 4-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="zip-serial zip-season-badge">${sNo ? 'Season ' + sNo : 'Other'}</span><span class="zip-season-meta">${stat.count} file${stat.count === 1 ? '' : 's'} · ${formatZipBytes(stat.bytes)}</span><span class="zip-folder-chevron">${CHEVRON_SVG}</span></div><div class="zip-season-body">`;
+                lastSeasonShown = sNo;
+            }
             const zipNo = zipNumber.get(zip);
             const isFirstOfZip = !firstSectionOf.has(zip);
             firstSectionOf.add(zip);
@@ -10240,6 +10272,7 @@ function showZipListingModal(listing, row) {
             });
             html += '</div>';
         });
+        if (lastSeasonShown !== null) html += '</div></div>';
         body.innerHTML = html;
 
         // Shudhu je kind-gulo ZIP-e ache, legend-e sheta-i dekhabe

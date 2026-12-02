@@ -6701,3 +6701,11 @@ html.light-mode .section-confirm-box { background: #ffffff; color: #14161c; }
 }
 html.light-mode #siteLoader { background: rgba(255,255,255,0.8); }
 html.light-mode .site-loader-card { background: #ffffff; color: #14161c; }
+
+/* ZIP contents: season groups (collapsible) */
+.zip-season-head { display: flex; align-items: center; justify-content: flex-start; flex-wrap: wrap; gap: 10px; cursor: pointer; margin: 14px 0 8px; user-select: none; text-align: left; }
+.zip-season-meta { font-size: 12px; font-weight: 600; opacity: 0.7; }
+.zip-season-badge { width: auto; padding: 0 12px; height: 26px; font-size: 13px; font-weight: 800; color: #7ed321; letter-spacing: 0.3px; }
+.zip-season-group.season-collapsed .zip-season-body { display: none; }
+.zip-season-group.season-collapsed .zip-season-head .zip-folder-chevron { transform: rotate(-90deg); }
+.zip-season-icon { display: inline-flex; color: #7ed321; }
