@@ -9698,7 +9698,7 @@ function buildLinkRowElement(data, options) {
     });
     // Database-e age save kora ZIP file list thakle sheta load kore (abar zip bachhar lagbe na)
     if (Array.isArray(data.zipFiles) && data.zipFiles.length) {
-        const files = data.zipFiles.map(f => ({ zip: f.zip || data.zipName || 'ZIP', name: f.name, size: Number(f.size) || 0 }));
+        const files = data.zipFiles.map(f => ({ zip: f.zip || data.zipName || 'ZIP', name: f.name, size: Number(f.size) || 0, extras: !!f.extras }));
         row._zipListing = {
             zipName: data.zipName || 'ZIP',
             zipSize: Number(data.zipSize) || 0,
@@ -10313,7 +10313,7 @@ function showZipListingModal(listing, row) {
                 sections.push(sec);
             }
             const kind = zipEntryKind(base);
-            const extraKind = !entry.extras ? null : (/\.txt$/i.test(base) ? 'text' : (ZIP_IMAGE_EXT_RE.test(base) ? 'image' : null));
+            const extraKind = /\.txt$/i.test(base) ? (entry.size <= ZIP_TEXT_MAX_BYTES ? 'text' : null) : (ZIP_IMAGE_EXT_RE.test(base) && entry.size <= ZIP_IMAGE_MAX_BYTES ? 'image' : null);
             const extraKey = extraKind === 'text' ? zipTextKey(zip, entry.name, entry.size) : (extraKind === 'image' ? zipImageKey(base, entry.size) : '');
             sectionMap.get(key).items.push({ base, size: entry.size, kind: kind, extraKind: extraKind, extraKey: extraKey });
         });
