@@ -3271,7 +3271,7 @@ let downloadHTML = '';
                     <div class="season-box-header" style="cursor:default;">
                         <span>${DOWNLOAD_HEADER_ICON} ${escapeHtml(cLabel)}</span>
                     </div>
-                    <div class="season-coming-soon-body"><span class="uploading-badge"><span class="uploading-icon">⏳</span>Uploading</span></div>
+                    <div class="season-coming-soon-body">${comingSoonStatusHTML(sec, idx)}</div>
                 </div>
                 `;
                 return;
@@ -5470,6 +5470,14 @@ function initApp() {
             if (e.target === modalOverlay) closeMovieModal();
         });
     }
+
+    // Details page-er image (poster) right-click ar drag block: browser-er "Open image in new tab" menu ashbe na
+    const blockModalImageMenu = function(e) {
+        const t = e.target;
+        if (t && t.closest && t.closest('#movieModalOverlay img')) e.preventDefault();
+    };
+    document.addEventListener('contextmenu', blockModalImageMenu);
+    document.addEventListener('dragstart', blockModalImageMenu);
 
     document.addEventListener('click', function(e) {
         if (!e.target.closest('.has-dropdown')) {
@@ -9774,6 +9782,18 @@ function selectTmdbType(value) {
 
 // ---------- Season blocks (TV) ----------
 
+// Coming soon season-er status: add korar por 24 ghonta "Season N added", tarpor "Uploading"
+const COMING_SOON_ADDED_WINDOW_MS = 24 * 60 * 60 * 1000;
+function comingSoonStatusHTML(sec, idx) {
+    const since = sec && sec.comingSoonSince ? Date.parse(sec.comingSoonSince) : NaN;
+    const addedRecently = !isNaN(since) && (Date.now() - since) < COMING_SOON_ADDED_WINDOW_MS;
+    if (addedRecently) {
+        const seasonNo = sec.season || idx + 1;
+        return `<span class="season-added-badge">Season ${seasonNo} added</span>`;
+    }
+    return '<span class="uploading-badge"><span class="uploading-icon">⏳</span>Uploading</span>';
+}
+
 // Coming soon season-er label: "Season N {Coming Soon}" (Complete/quality ar thake na)
 function comingSoonLabel(label, seasonNo) {
     const base = String(label || '')
@@ -9814,6 +9834,7 @@ function addSeasonBlock(data) {
         <div class="admin-season-links"></div>
         <button type="button" class="admin-add-row-btn admin-add-season-link-btn">+ Add File Link</button>
     `;
+    block.dataset.comingSince = data.comingSoonSince || '';
     list.appendChild(block);
 
     const linksContainer = block.querySelector('.admin-season-links');
@@ -9831,6 +9852,7 @@ function addSeasonBlock(data) {
         noteInput.style.display = on ? '' : 'none';
         // Tick dile "{Coming Soon}" boshe; khule dile abar "Complete" label-e firbe
         if (fromUser && on) {
+            block.dataset.comingSince = new Date().toISOString(); // notun "added" time
             const idx = Array.from(list.children).indexOf(block) + 1;
             labelInput.value = comingSoonLabel(labelInput.value, idx);
         } else if (fromUser && !on && !/complete/i.test(labelInput.value)) {
@@ -10491,7 +10513,7 @@ function collectSeasons() {
         const comingCb = block.querySelector('.admin-season-coming-soon');
         if (comingCb && comingCb.checked) {
             const note = (block.querySelector('.admin-season-coming-note') || {}).value || '';
-            result.push({ label: comingSoonLabel(label, idx + 1), season: idx + 1, items: [], comingSoon: true, comingSoonNote: note.trim() });
+            result.push({ label: comingSoonLabel(label, idx + 1), season: idx + 1, items: [], comingSoon: true, comingSoonNote: note.trim(), comingSoonSince: block.dataset.comingSince || new Date().toISOString() });
             return;
         }
 
@@ -10734,6 +10756,7 @@ function loadMovieIntoAdminForm(movie) {
                     label: sec.label,
                     comingSoon: !!sec.comingSoon,
                     comingSoonNote: sec.comingSoonNote || '',
+                    comingSoonSince: sec.comingSoonSince || '',
                     items: Array.isArray(sec.items) ? sec.items : (sec.link ? [{ link: sec.link, size: sec.size || '' }] : [])
                 });
             });
