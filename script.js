@@ -9982,6 +9982,13 @@ async function readZipEntryBytes(file, entry) {
     throw new Error('Unsupported ZIP compression method ' + entry.method);
 }
 
+function bytesToBase64(bytes) {
+    let bin = '';
+    const CH = 0x8000;
+    for (let i = 0; i < bytes.length; i += CH) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + CH));
+    return btoa(bin);
+}
+
 // Scan kora ZIP-er .txt content + image gulo Supabase-e save kore. Image name+size same hole ager-tai thakle skip.
 async function saveZipExtrasForParsed(parsedList) {
     if (!supabaseClient) return { saved: 0, failed: 0, firstError: 'Supabase not connected' };
@@ -10005,11 +10012,8 @@ async function saveZipExtrasForParsed(parsedList) {
                     const { data: existing } = await supabaseClient.from('zip_images').select('file_key').eq('file_key', key).maybeSingle();
                     if (existing) { result.saved++; continue; } // same name + size: already saved, skip
                     const bytes = await readZipEntryBytes(file, e);
-                    const path = e.size + '-' + base.replace(/[^a-zA-Z0-9._-]/g, '_');
-                    const { error: upErr } = await supabaseClient.storage.from('zip-images')
-                        .upload(path, new Blob([bytes], { type: zipImageMime(base) }), { contentType: zipImageMime(base), upsert: true });
-                    if (upErr) throw new Error('storage upload: ' + upErr.message);
-                    const url = supabaseClient.storage.from('zip-images').getPublicUrl(path).data.publicUrl;
+                    // Storage bucket-er policy-r bodole image ta zip_images table-e base64 data URL hisebe thake
+                    const url = 'data:' + zipImageMime(base) + ';base64,' + bytesToBase64(bytes);
                     const { error } = await supabaseClient.from('zip_images').upsert({ file_key: key, name: base, size: e.size, url: url }, { onConflict: 'file_key' });
                     if (error) throw new Error('table insert: ' + error.message);
                     result.saved++;
