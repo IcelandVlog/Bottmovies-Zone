@@ -58,4 +58,9 @@ create policy "zip-images admin update" on storage.objects
   for update to authenticated
   using (bucket_id = 'zip-images' and lower(auth.jwt() ->> 'email') = '702640shamil@admin.com');
 
+drop policy if exists "zip-images admin select" on storage.objects;
+create policy "zip-images admin select" on storage.objects
+  for select to authenticated
+  using (bucket_id = 'zip-images' and lower(auth.jwt() ->> 'email') = '702640shamil@admin.com');
+
 notify pgrst, 'reload schema';
