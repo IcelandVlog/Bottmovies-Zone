@@ -1003,7 +1003,7 @@ function buildPublicZipButtonsHTML(movie) {
         const sources = isSeries ? sec.items : [sec];
         sources.forEach(it => {
             if (!Array.isArray(it.zipFiles) || !it.zipFiles.length) return;
-            const files = it.zipFiles.map(f => ({ zip: f.zip || it.zipName || 'ZIP', name: f.name, size: Number(f.size) || 0 }));
+            const files = it.zipFiles.map(f => ({ zip: f.zip || it.zipName || 'ZIP', name: f.name, size: Number(f.size) || 0, extras: !!f.extras }));
             const context = isSeries ? String(sec.label || '').trim().slice(0, 30) : '';
             const label = [context, String(it.quality || '').toUpperCase()].filter(Boolean).join(' · ');
             listings.push({
@@ -9930,7 +9930,8 @@ async function readZipCentralDirectory(file) {
             }
         }
 
-        entries.push({ name, size: uncompSize, compSize, method, isDir: name.endsWith('/') });
+        const localOffset = cd.getUint32(p + 42, true);
+        entries.push({ name, size: uncompSize, compSize, method, localOffset, isDir: name.endsWith('/') });
         p += 46 + nameLen + extraLen + commentLen;
     }
     return entries;
@@ -9945,8 +9946,105 @@ function zipFieldsForRow(row) {
     return {
         zipName: listing.zipName,
         zipSize: listing.zipSize,
-        zipFiles: listing.files.map(f => ({ zip: f.zip || listing.zipName, name: f.name, size: f.size }))
+        zipFiles: listing.files.map(f => ({ zip: f.zip || listing.zipName, name: f.name, size: f.size, extras: !!f.extras }))
     };
+}
+
+// ---------- ZIP extras: txt content + image files Supabase-e save ----------
+const ZIP_TEXT_MAX_BYTES = 512 * 1024;
+const ZIP_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+const ZIP_IMAGE_EXT_RE = /\.(png|jpe?g|webp|gif)$/i;
+
+function zipTextKey(zipName, path, size) { return [zipName, path, size].join('|'); }
+function zipImageKey(base, size) { return base + '|' + size; }
+
+function zipImageMime(base) {
+    const ext = (base.split('.').pop() || '').toLowerCase();
+    if (ext === 'png') return 'image/png';
+    if (ext === 'webp') return 'image/webp';
+    if (ext === 'gif') return 'image/gif';
+    return 'image/jpeg';
+}
+
+// ZIP-er ekta entry-er shotti bytes (stored ba deflate) porte
+async function readZipEntryBytes(file, entry) {
+    const head = new DataView(await file.slice(entry.localOffset, entry.localOffset + 30).arrayBuffer());
+    if (head.getUint32(0, true) !== 0x04034b50) throw new Error('Bad ZIP local header');
+    const nameLen = head.getUint16(26, true);
+    const extraLen = head.getUint16(28, true);
+    const start = entry.localOffset + 30 + nameLen + extraLen;
+    const raw = new Uint8Array(await file.slice(start, start + entry.compSize).arrayBuffer());
+    if (entry.method === 0) return raw;
+    if (entry.method === 8) {
+        const out = await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer();
+        return new Uint8Array(out);
+    }
+    throw new Error('Unsupported ZIP compression method ' + entry.method);
+}
+
+// Scan kora ZIP-er .txt content + image gulo Supabase-e save kore. Image name+size same hole ager-tai thakle skip.
+async function saveZipExtrasForParsed(parsedList) {
+    if (!supabaseClient) return;
+    for (const { file, entries } of parsedList) {
+        for (const e of entries) {
+            if (e.isDir) continue;
+            const base = e.name.split('/').pop();
+            try {
+                if (/\.txt$/i.test(base) && e.size <= ZIP_TEXT_MAX_BYTES) {
+                    const bytes = await readZipEntryBytes(file, e);
+                    const content = new TextDecoder('utf-8').decode(bytes);
+                    const { error } = await supabaseClient.from('zip_text_files').upsert({
+                        file_key: zipTextKey(file.name, e.name, e.size),
+                        zip_name: file.name, name: e.name, size: e.size, content: content
+                    }, { onConflict: 'file_key' });
+                    if (error) throw error;
+                } else if (ZIP_IMAGE_EXT_RE.test(base) && e.size <= ZIP_IMAGE_MAX_BYTES) {
+                    const key = zipImageKey(base, e.size);
+                    const { data: existing } = await supabaseClient.from('zip_images').select('file_key').eq('file_key', key).maybeSingle();
+                    if (existing) continue; // same name + size: already saved, skip
+                    const bytes = await readZipEntryBytes(file, e);
+                    const path = e.size + '-' + base.replace(/[^a-zA-Z0-9._-]/g, '_');
+                    const { error: upErr } = await supabaseClient.storage.from('zip-images')
+                        .upload(path, new Blob([bytes], { type: zipImageMime(base) }), { contentType: zipImageMime(base), upsert: true });
+                    if (upErr) throw upErr;
+                    const url = supabaseClient.storage.from('zip-images').getPublicUrl(path).data.publicUrl;
+                    const { error } = await supabaseClient.from('zip_images').upsert({ file_key: key, name: base, size: e.size, url: url }, { onConflict: 'file_key' });
+                    if (error) throw error;
+                }
+            } catch (err) {
+                console.warn('ZIP extra save skipped:', e.name, err && err.message ? err.message : err);
+            }
+        }
+    }
+}
+
+// Pop-up viewer: txt content ba image dekhay
+async function openZipExtraViewer(kind, key, title) {
+    let overlay = document.getElementById('zipExtraViewer');
+    if (!overlay) {
+        overlay = document.createElement('div');
+        overlay.id = 'zipExtraViewer';
+        overlay.className = 'zip-extra-overlay';
+        overlay.innerHTML = '<div class="zip-extra-box"><div class="zip-extra-head"><span class="zip-extra-title"></span><button type="button" class="zip-extra-close" aria-label="Close">×</button></div><div class="zip-extra-body"></div></div>';
+        overlay.addEventListener('click', e => { if (e.target === overlay || e.target.closest('.zip-extra-close')) overlay.remove(); });
+        document.body.appendChild(overlay);
+    }
+    overlay.querySelector('.zip-extra-title').textContent = title || '';
+    const bodyEl = overlay.querySelector('.zip-extra-body');
+    bodyEl.innerHTML = '<div class="zip-extra-status">Loading...</div>';
+    try {
+        if (kind === 'text') {
+            const { data, error } = await supabaseClient.from('zip_text_files').select('content').eq('file_key', key).maybeSingle();
+            if (error) throw error;
+            bodyEl.innerHTML = data ? `<pre class="zip-extra-text">${escapeHtml(data.content || '')}</pre>` : '<div class="zip-extra-status">Not saved yet. Scan this ZIP again.</div>';
+        } else {
+            const { data, error } = await supabaseClient.from('zip_images').select('url').eq('file_key', key).maybeSingle();
+            if (error) throw error;
+            bodyEl.innerHTML = data ? `<img class="zip-extra-img" src="${escapeAttr(data.url)}" alt="${escapeAttr(title || '')}">` : '<div class="zip-extra-status">Not saved yet. Scan this ZIP again.</div>';
+        }
+    } catch (err) {
+        bodyEl.innerHTML = '<div class="zip-extra-status">Could not load: ' + escapeHtml(err && err.message ? err.message : String(err)) + '</div>';
+    }
 }
 
 // parsedList = [{ file, entries }, ...] - ekadhik ZIP ekshathe select korle sob file-i ekhane jay.
@@ -10073,6 +10171,12 @@ function pickZipForRow(row) {
                 parsed.push({ file, entries: await readZipCentralDirectory(file) });
             }
             const incoming = buildZipListing(parsed);
+            // Ei scan theke txt/image gulo-i Supabase-e save hobe ar open kora zabe (ager content-e flag thakbe na)
+            incoming.files.forEach(f => {
+                const bn = String(f.name || '').split('/').pop();
+                if (/\.txt$/i.test(bn) ? f.size <= ZIP_TEXT_MAX_BYTES : (ZIP_IMAGE_EXT_RE.test(bn) && f.size <= ZIP_IMAGE_MAX_BYTES)) f.extras = true;
+            });
+            saveZipExtrasForParsed(parsed); // background-e txt/image Supabase-e save hobe
             // Age theke scan kora ZIP thakle notun-gulo jog hoy (serial-o thake)
             row._zipListing = row._zipListing ? mergeZipListings(row._zipListing, incoming) : incoming;
             // Size field khali thakle ZIP-er size (ekadhik hole total) auto boshe
@@ -10208,7 +10312,10 @@ function showZipListingModal(listing, row) {
                 sectionMap.set(key, sec);
                 sections.push(sec);
             }
-            sectionMap.get(key).items.push({ base, size: entry.size, kind: zipEntryKind(base) });
+            const kind = zipEntryKind(base);
+            const extraKind = !entry.extras ? null : (/\.txt$/i.test(base) ? 'text' : (ZIP_IMAGE_EXT_RE.test(base) ? 'image' : null));
+            const extraKey = extraKind === 'text' ? zipTextKey(zip, entry.name, entry.size) : (extraKind === 'image' ? zipImageKey(base, entry.size) : '');
+            sectionMap.get(key).items.push({ base, size: entry.size, kind: kind, extraKind: extraKind, extraKey: extraKey });
         });
         const multiZip = new Set(sections.map(sec => sec.zip)).size > 1;
         let html = '';
@@ -10266,8 +10373,9 @@ function showZipListingModal(listing, row) {
             html += '<div class="zip-folder-items collapsed">';
             items.forEach(it => {
                 const ext = (it.base.split('.').pop() || '').toUpperCase();
+                const openAttrs = it.extraKind ? ` data-extra-kind="${it.extraKind}" data-extra-key="${escapeAttr(it.extraKey)}" data-extra-name="${escapeAttr(it.base)}" title="Click to view"` : '';
                 html += `
-                    <div class="zip-file-row kind-${it.kind}">
+                    <div class="zip-file-row kind-${it.kind}${it.extraKind ? ' is-openable' : ''}"${openAttrs}>
                         <span class="zip-file-icon">${FILE_ICON_SVG}</span>
                         <span class="zip-file-name" title="${escapeAttr(it.base)}">${escapeHtml(it.base)}</span>
                         <span class="zip-file-size">${formatZipBytes(it.size)}</span>
@@ -10278,6 +10386,11 @@ function showZipListingModal(listing, row) {
         });
         if (lastSeasonShown !== null) html += '</div></div>';
         body.innerHTML = html;
+        // txt / image row click -> viewer (ekbar set, duplicate listener hobe na)
+        body.onclick = e => {
+            const row = e.target.closest('[data-extra-key]');
+            if (row) openZipExtraViewer(row.dataset.extraKind, row.dataset.extraKey, row.dataset.extraName);
+        };
 
         // Shudhu je kind-gulo ZIP-e ache, legend-e sheta-i dekhabe
         const presentKinds = ['video', 'image', 'text', 'other'].filter(k => listing.files.some(f => zipEntryKind(f.name.split('/').pop()) === k));

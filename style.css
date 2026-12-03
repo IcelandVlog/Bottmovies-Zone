@@ -6709,3 +6709,16 @@ html.light-mode .site-loader-card { background: #ffffff; color: #14161c; }
 .zip-season-group.season-collapsed .zip-season-body { display: none; }
 .zip-season-group.season-collapsed .zip-season-head .zip-folder-chevron { transform: rotate(-90deg); }
 .zip-season-icon { display: inline-flex; color: #7ed321; }
+
+/* ZIP extras: openable txt/image rows and viewer popup */
+.zip-file-row.is-openable { cursor: pointer; }
+.zip-file-row.is-openable:hover .zip-file-name { text-decoration: underline; }
+.zip-extra-overlay { position: fixed; inset: 0; z-index: 100000; background: rgba(0,0,0,0.8); display: flex; align-items: center; justify-content: center; padding: 16px; }
+.zip-extra-box { width: 100%; max-width: 760px; max-height: 88vh; display: flex; flex-direction: column; background: #12151c; color: #e5e7eb; border: 1px solid rgba(128,128,128,0.35); border-radius: 12px; overflow: hidden; }
+.zip-extra-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; border-bottom: 1px solid rgba(128,128,128,0.25); }
+.zip-extra-title { font-weight: 700; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.zip-extra-close { background: none; border: 0; color: inherit; font-size: 22px; cursor: pointer; line-height: 1; }
+.zip-extra-body { overflow: auto; padding: 14px 16px; }
+.zip-extra-text { margin: 0; white-space: pre-wrap; word-break: break-word; font-size: 13px; line-height: 1.5; font-family: ui-monospace, Menlo, Consolas, monospace; }
+.zip-extra-img { display: block; max-width: 100%; height: auto; margin: 0 auto; border-radius: 8px; }
+.zip-extra-status { text-align: center; opacity: 0.8; padding: 24px 8px; font-size: 14px; }
