@@ -9984,7 +9984,8 @@ async function readZipEntryBytes(file, entry) {
 
 // Scan kora ZIP-er .txt content + image gulo Supabase-e save kore. Image name+size same hole ager-tai thakle skip.
 async function saveZipExtrasForParsed(parsedList) {
-    if (!supabaseClient) return;
+    if (!supabaseClient) return { saved: 0, failed: 0, firstError: 'Supabase not connected' };
+    const result = { saved: 0, failed: 0, firstError: '' };
     for (const { file, entries } of parsedList) {
         for (const e of entries) {
             if (e.isDir) continue;
@@ -9998,10 +9999,11 @@ async function saveZipExtrasForParsed(parsedList) {
                         zip_name: file.name, name: e.name, size: e.size, content: content
                     }, { onConflict: 'file_key' });
                     if (error) throw error;
+                    result.saved++;
                 } else if (ZIP_IMAGE_EXT_RE.test(base) && e.size <= ZIP_IMAGE_MAX_BYTES) {
                     const key = zipImageKey(base, e.size);
                     const { data: existing } = await supabaseClient.from('zip_images').select('file_key').eq('file_key', key).maybeSingle();
-                    if (existing) continue; // same name + size: already saved, skip
+                    if (existing) { result.saved++; continue; } // same name + size: already saved, skip
                     const bytes = await readZipEntryBytes(file, e);
                     const path = e.size + '-' + base.replace(/[^a-zA-Z0-9._-]/g, '_');
                     const { error: upErr } = await supabaseClient.storage.from('zip-images')
@@ -10010,12 +10012,17 @@ async function saveZipExtrasForParsed(parsedList) {
                     const url = supabaseClient.storage.from('zip-images').getPublicUrl(path).data.publicUrl;
                     const { error } = await supabaseClient.from('zip_images').upsert({ file_key: key, name: base, size: e.size, url: url }, { onConflict: 'file_key' });
                     if (error) throw error;
+                    result.saved++;
                 }
             } catch (err) {
-                console.warn('ZIP extra save skipped:', e.name, err && err.message ? err.message : err);
+                const msg = err && err.message ? err.message : String(err);
+                result.failed++;
+                if (!result.firstError) result.firstError = e.name + ': ' + msg;
+                console.warn('ZIP extra save skipped:', e.name, msg);
             }
         }
     }
+    return result;
 }
 
 // Pop-up viewer: txt content ba image dekhay
@@ -10176,7 +10183,10 @@ function pickZipForRow(row) {
                 const bn = String(f.name || '').split('/').pop();
                 if (/\.txt$/i.test(bn) ? f.size <= ZIP_TEXT_MAX_BYTES : (ZIP_IMAGE_EXT_RE.test(bn) && f.size <= ZIP_IMAGE_MAX_BYTES)) f.extras = true;
             });
-            saveZipExtrasForParsed(parsed); // background-e txt/image Supabase-e save hobe
+            saveZipExtrasForParsed(parsed).then(r => {
+                if (r.failed) showToast('ZIP text/image save failed (' + r.failed + ' file). ' + r.firstError);
+                else if (r.saved) showToast('ZIP text/image saved: ' + r.saved + ' file(s)');
+            }); // background-e txt/image Supabase-e save hobe
             // Age theke scan kora ZIP thakle notun-gulo jog hoy (serial-o thake)
             row._zipListing = row._zipListing ? mergeZipListings(row._zipListing, incoming) : incoming;
             // Size field khali thakle ZIP-er size (ekadhik hole total) auto boshe
