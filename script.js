@@ -10008,10 +10008,10 @@ async function saveZipExtrasForParsed(parsedList) {
                     const path = e.size + '-' + base.replace(/[^a-zA-Z0-9._-]/g, '_');
                     const { error: upErr } = await supabaseClient.storage.from('zip-images')
                         .upload(path, new Blob([bytes], { type: zipImageMime(base) }), { contentType: zipImageMime(base), upsert: true });
-                    if (upErr) throw upErr;
+                    if (upErr) throw new Error('storage upload: ' + upErr.message);
                     const url = supabaseClient.storage.from('zip-images').getPublicUrl(path).data.publicUrl;
                     const { error } = await supabaseClient.from('zip_images').upsert({ file_key: key, name: base, size: e.size, url: url }, { onConflict: 'file_key' });
-                    if (error) throw error;
+                    if (error) throw new Error('table insert: ' + error.message);
                     result.saved++;
                 }
             } catch (err) {
