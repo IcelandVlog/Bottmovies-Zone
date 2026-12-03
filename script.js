@@ -583,7 +583,11 @@ function applyManualSerialPositions(list) {
     manualItems.forEach(item => {
         let pos = Math.round(item.display_order) - 1;
         if (Number.isNaN(pos) || pos < 0) pos = 0;
-        if (pos < minPos) pos = minPos; // updated content upore thakle manual serial shetar niche bosbe
+        // Jodi ei manual item-ta (notun add / notun serial) sob-theke-notun pinned update-er cheye newer hoy, tar serial-i jitbe;
+        // na hole recently-updated content upore thakbe
+        const itemPin = getPinDate(item);
+        const newerThanTop = !!itemPin && (!topPinned.length || String(itemPin) > String(getPinDate(topPinned[0])));
+        if (!newerThanTop && pos < minPos) pos = minPos;
         if (pos > result.length) pos = result.length;
         result.splice(pos, 0, item);
     });
@@ -10740,8 +10744,9 @@ async function submitAdminContent() {
             const oldBlocks = oldMovie ? parseDownloadBlocksValue(oldMovie.downloadBlocks) : [];
             // Notun link ba notun season (link chhara-o) add hole-o 1 no-te jabe
             const seasonAdded = Array.isArray(downloadBlocks) && Array.isArray(oldBlocks) && downloadBlocks.length > oldBlocks.length;
-            // Link/season change hole manual Serial-o khali hoye jabe, jate automatically 1 no-te jay
-            if (seasonAdded || hasNewLinks(oldBlocks, downloadBlocks)) linkStampPatch = { linkUpdatedAt: new Date().toISOString(), display_order: null };
+            // Je kono edit (title, category, link, season ja-i ho'k) save korle manual Serial khali hoye jabe,
+            // ar content automatically 1 no-te jabe
+            linkStampPatch = { linkUpdatedAt: new Date().toISOString(), display_order: null };
         }
 
         const payload = {
