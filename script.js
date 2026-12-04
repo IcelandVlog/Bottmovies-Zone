@@ -10012,7 +10012,9 @@ async function readZipCentralDirectory(file) {
         const name = decoder.decode(new Uint8Array(cd.buffer, cd.byteOffset + p + 46, nameLen));
 
         // File size 4GB-er beshi hole ZIP64 extra field theke
-        if (uncompSize === 0xFFFFFFFF || compSize === 0xFFFFFFFF) {
+        let localOffset = cd.getUint32(p + 42, true);
+        // Archive 4GB-er boro hole shesh entry-er local header offset-o ZIP64 extra field-e thake
+        if (uncompSize === 0xFFFFFFFF || compSize === 0xFFFFFFFF || localOffset === 0xFFFFFFFF) {
             let e = p + 46 + nameLen;
             const end = e + extraLen;
             while (e + 4 <= end) {
@@ -10022,12 +10024,12 @@ async function readZipCentralDirectory(file) {
                     let q = e + 4;
                     if (uncompSize === 0xFFFFFFFF) { uncompSize = Number(cd.getBigUint64(q, true)); q += 8; }
                     if (compSize === 0xFFFFFFFF) { compSize = Number(cd.getBigUint64(q, true)); q += 8; }
+                    if (localOffset === 0xFFFFFFFF) { localOffset = Number(cd.getBigUint64(q, true)); q += 8; }
                 }
                 e += 4 + len;
             }
         }
 
-        const localOffset = cd.getUint32(p + 42, true);
         entries.push({ name, size: uncompSize, compSize, method, localOffset, isDir: name.endsWith('/') });
         p += 46 + nameLen + extraLen + commentLen;
     }
