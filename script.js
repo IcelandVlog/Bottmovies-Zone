@@ -10055,6 +10055,21 @@ const ZIP_TEXT_MAX_BYTES = 512 * 1024;
 const ZIP_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
 const ZIP_IMAGE_EXT_RE = /\.(png|jpe?g|webp|gif)$/i;
 
+// Txt decode: BOM dekhe UTF-8 / UTF-16 (LE/BE) bujhe nei. UTF-16 file-e NUL byte thake, tai NUL bad deya hoy
+// (Postgres NUL character reject kore, tai na korle save fail hoy).
+function decodeZipText(bytes) {
+    const strip = t => t.replace(/\u0000/g, '');
+    if (bytes[0] === 0xFF && bytes[1] === 0xFE) return strip(new TextDecoder('utf-16le').decode(bytes.subarray(2)));
+    if (bytes[0] === 0xFE && bytes[1] === 0xFF) return strip(new TextDecoder('utf-16be').decode(bytes.subarray(2)));
+    if (bytes[0] === 0xEF && bytes[1] === 0xBB && bytes[2] === 0xBF) return strip(new TextDecoder('utf-8').decode(bytes.subarray(3)));
+    // BOM na thakleo UTF-16 hote pare: prothom 200 byte-er odd position-e beshi NUL thakle
+    const sample = Math.min(bytes.length, 200);
+    let oddZeros = 0;
+    for (let i = 1; i < sample; i += 2) if (bytes[i] === 0) oddZeros++;
+    if (sample > 0 && oddZeros / (sample / 2) > 0.3) return strip(new TextDecoder('utf-16le').decode(bytes));
+    return strip(new TextDecoder('utf-8').decode(bytes));
+}
+
 function zipTextKey(zipName, path, size) { return [zipName, path, size].join('|'); }
 function zipImageKey(base, size) { return base + '|' + size; }
 
@@ -10100,7 +10115,7 @@ async function saveZipExtrasForParsed(parsedList) {
             try {
                 if (/\.txt$/i.test(base) && e.size <= ZIP_TEXT_MAX_BYTES) {
                     const bytes = await readZipEntryBytes(file, e);
-                    const content = new TextDecoder('utf-8').decode(bytes);
+                    const content = decodeZipText(bytes);
                     const { error } = await supabaseClient.from('zip_text_files').upsert({
                         file_key: zipTextKey(file.name, e.name, e.size),
                         zip_name: file.name, name: e.name, size: e.size, content: content
