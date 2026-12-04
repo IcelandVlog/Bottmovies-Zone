@@ -9837,17 +9837,20 @@ function selectTmdbType(value) {
 
 // ---------- Season blocks (TV) ----------
 
-// Media (video) file-er naam theke episode range: "E01-03 Added" (season-er jonno)
+// Media (video) file-er naam theke episode range: "[S01 E01-03]" (season-er jonno)
 function mediaEpisodeTagFromFiles(zipFiles, seasonNo) {
     const nums = [];
+    let sn = Number(seasonNo) || 0;
     (Array.isArray(zipFiles) ? zipFiles : []).forEach(f => {
         const m = String(f.name || '').split('/').pop().match(/\bS(\d{1,2})\s*E(\d{1,3})/i);
-        if (m && (!seasonNo || parseInt(m[1], 10) === Number(seasonNo))) nums.push(parseInt(m[2], 10));
+        if (!m) return;
+        if (!sn) sn = parseInt(m[1], 10);
+        if (parseInt(m[1], 10) === sn) nums.push(parseInt(m[2], 10));
     });
     if (!nums.length) return '';
     const p = n => String(n).padStart(2, '0');
-    const a = Math.min(...nums), b = Math.max(...nums);
-    return `E${p(a)}${b > a ? '-' + p(b) : ''} Added`;
+    const lo = Math.min(...nums), hi = Math.max(...nums);
+    return `[S${p(sn)} E${p(lo)}${hi > lo ? '-' + p(hi) : ''}]`;
 }
 
 // Coming soon season-er status: add korar por 24 ghonta "Season N added", tarpor "Uploading"
