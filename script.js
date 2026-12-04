@@ -2216,7 +2216,8 @@ async function resolveTmdbMatch(movie) {
         // hoye jeto, karon kono year/popularity check-i chilo na).
         const yearHintMatch = rawTitle.match(/\((\d{4})(?:[\-–](\d{2,4}))?\)/);
         const yearHint = yearHintMatch ? yearHintMatch[1] : null;
-        const cleanQuery = rawTitle.replace(/\s*\([\d\-–]+\)/g, '').trim();
+        // Year-ta search query theke bad, kintu yearHint diye niche filter kora hobe
+        const cleanQuery = cleanSearchQuery(rawTitle).replace(/\s*\b(?:19|20)\d{2}\b\s*$/, '').trim();
         const searchRes = await fetchWithTimeout(`${TMDB_BASE_URL}/search/multi?api_key=${TMDB_API_KEY}&query=${encodeURIComponent(cleanQuery)}`, {}, 6000);
         if (searchRes.ok) {
             const searchData = await searchRes.json();
@@ -2246,7 +2247,14 @@ async function resolveTmdbMatch(movie) {
                     .sort((a, b) => b.matchScore - a.matchScore);
                 // Shudhu tokhoni match nebo jokhon title mile jay (exact, othoba year-sho close title).
                 // Age top result-i jor kore nita, fole onno title-er content-o TMDB id peye poster/title bodle jeto.
-                const top = ranked[0] ? ranked[0].item : null;
+                // Year dewa thakle shudhu shei year-er result-i nebo (ager moto onno year-er same-naam content load hobe na)
+                const yearPool = yearHint
+                    ? ranked.filter(r => {
+                        const d = r.item.media_type === 'tv' ? r.item.first_air_date : r.item.release_date;
+                        return !!d && d.slice(0, 4) === yearHint;
+                    })
+                    : ranked;
+                const top = yearPool[0] ? yearPool[0].item : null;
                 if (top) {
                     const topTitle = normalize(top.media_type === 'tv' ? top.name : top.title);
                     const topDate = top.media_type === 'tv' ? top.first_air_date : top.release_date;
@@ -4980,9 +4988,21 @@ function highlightSuggestionText(title, query) {
     return out + escapeHtml(raw.slice(last));
 }
 
+// Search/TMDB query clean: "Succession (2023) S04 E01" -> "Succession 2023"
+// Year (2023 / 2023-24) ALADA rakhe, SxxExx / "Season N" er pore-er sob ongsho ar bracket bad dey
+function cleanSearchQuery(query) {
+    let q = String(query || '');
+    const years = [...q.matchAll(/\(\s*((?:19|20)\d{2})(?:\s*[-–]\s*\d{2,4})?\s*\)/g)].map(m => m[1]);
+    q = q.replace(/\([^)]*\)/g, ' ');
+    q = q.replace(/\s+S\d{1,2}\s*E\d{1,3}.*$/i, '').replace(/\s+season\s*\d{1,2}.*$/i, '');
+    q = q.replace(/\s+/g, ' ').trim();
+    if (years.length) q = (q + ' ' + years[0]).trim();
+    return q;
+}
+
 // Query-r kotogulo shobder poora shobd (whole word) title/search name/original title-e ache
 function countQueryWordHits(query, movie) {
-    const qWords = [...new Set(normalizeSearchText(query).split(' ').filter(Boolean))];
+    const qWords = [...new Set(normalizeSearchText(cleanSearchQuery(query)).split(' ').filter(Boolean))];
     if (!qWords.length) return 0;
     const tWords = new Set([movie.title, movie.searchName, movie.originalTitle]
         .map(x => normalizeSearchText(x || '')).join(' ').split(' ').filter(Boolean));
@@ -5007,7 +5027,7 @@ function nameWordSimilarity(qWord, tWord) {
 }
 
 function getSmartMatches(query) {
-    const qWordsAll = normalizeSearchText(query).split(' ').filter(Boolean);
+    const qWordsAll = normalizeSearchText(cleanSearchQuery(query)).split(' ').filter(Boolean);
     const isYear = w => /^(19|20)\d{2}$/.test(w);
     const qYears = qWordsAll.filter(isYear);
     const qName = qWordsAll.filter(w => !isYear(w));
@@ -5077,7 +5097,8 @@ function searchMovies() {
 // same query boshiye nam-gulo dekhay; nam-e click korle oi section-er player-e play hoy
 // "1899 (2022)" / "Inception 2010" -> { name: "1899", year: "2022" } (TMDB-te naam diye khunjar jonno)
 function parseWatchQuery(query) {
-    const raw = String(query || '').trim();
+    // "Succession (2023) S04 E01" -> "Succession 2023" (season/episode ar bracket bad jabe, year thakbe)
+    const raw = cleanSearchQuery(String(query || '')).trim();
     const m = raw.match(/^(.*?)[\s(]*((?:19|20)\d{2})\)?\s*$/);
     if (m && m[1].trim()) return { name: m[1].replace(/[()\s]+$/, '').trim(), year: m[2] };
     return { name: raw, year: '' };
@@ -5205,12 +5226,13 @@ function markActiveNavTrail(link) {
     }
 }
 
-// "Browse by genre / OTT" ar "1M+ Movies & TV Shows" section sudhu home page-e (category 'all') dekhabe
+// "Browse by genre / OTT" sudhu home page-e (category 'all') dekhabe; "1M+ Movies & TV Shows" search box sob page-e dekhabe
 function updateBrowseSectionVisibility(category) {
     const isHome = category === 'all';
-    ['browseTmdbSection', 'massiveWatchSection'].forEach(id => {
+    const visible = { browseTmdbSection: isHome, massiveWatchSection: true };
+    Object.keys(visible).forEach(id => {
         const sec = document.getElementById(id);
-        if (sec) sec.style.display = isHome ? '' : 'none';
+        if (sec) sec.style.display = visible[id] ? '' : 'none';
     });
 }
 
