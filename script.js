@@ -1007,6 +1007,7 @@ function buildPublicZipButtonsHTML(movie) {
             const context = isSeries ? String(sec.label || '').trim().slice(0, 30) : '';
             const label = [context, String(it.quality || '').toUpperCase()].filter(Boolean).join(' · ');
             listings.push({
+                kind: it.zipKind || 'zip',
                 zipName: it.zipName || 'ZIP',
                 zipSize: Number(it.zipSize) || 0,
                 files,
@@ -9693,9 +9694,11 @@ function buildLinkRowElement(data, options) {
     const zipBtn = row.querySelector('.admin-zip-contents-btn');
     const zipCell = row.querySelector('.admin-link-zip-cell');
     const syncZipUi = () => {
-        const isZip = typeSel.value === 'zip';
+        const isZip = typeSel.value === 'zip' || isVideoRow(row);
         zipCell.style.display = isZip ? '' : 'none';
-        if (!isZip) row._zipListing = null;
+        // Type badle gele age-r listing (ZIP vs media) mile na gele clear
+        const wantKind = isVideoRow(row) ? 'media' : 'zip';
+        if (!isZip || (row._zipListing && (row._zipListing.kind || 'zip') !== wantKind)) row._zipListing = null;
         updateZipButtonText(row);
     };
     typeSel.addEventListener('change', syncZipUi);
@@ -9708,6 +9711,7 @@ function buildLinkRowElement(data, options) {
     if (Array.isArray(data.zipFiles) && data.zipFiles.length) {
         const files = data.zipFiles.map(f => ({ zip: f.zip || data.zipName || 'ZIP', name: f.name, size: Number(f.size) || 0, extras: !!f.extras }));
         row._zipListing = {
+            kind: data.zipKind || 'zip',
             zipName: data.zipName || 'ZIP',
             zipSize: Number(data.zipSize) || 0,
             files,
@@ -9964,10 +9968,13 @@ async function readZipCentralDirectory(file) {
 function zipFieldsForRow(row) {
     const listing = row && row._zipListing;
     const typeSel = row && row.querySelector('.admin-link-filetype');
-    if (!listing || !Array.isArray(listing.files) || !typeSel || typeSel.value !== 'zip') return {};
+    if (!listing || !Array.isArray(listing.files) || !typeSel) return {};
+    if (typeSel.value !== 'zip' && !isVideoRow(row)) return {};
+    if ((listing.kind || 'zip') !== (isVideoRow(row) ? 'media' : 'zip')) return {};
     return {
         zipName: listing.zipName,
         zipSize: listing.zipSize,
+        zipKind: listing.kind || 'zip',
         zipFiles: listing.files.map(f => ({ zip: f.zip || listing.zipName, name: f.name, size: f.size, extras: !!f.extras }))
     };
 }
@@ -10170,12 +10177,21 @@ function zipRemoveButtonHTML(zipName) {
     return `<button type="button" class="zip-remove-btn" data-zip="${escapeAttr(zipName)}" title="${escapeAttr(title)}">${ZIP_TRASH_SVG}</button>`;
 }
 
+// Video row (mkv/mp4): ZIP-er bodole video file select kore media contents dekhano hoy
+const VIDEO_LINK_TYPES = ['mkv', 'mp4'];
+const MEDIA_ZIP_LABEL = 'Media files';
+function isVideoRow(row) {
+    const t = row && row.querySelector('.admin-link-filetype');
+    return !!t && VIDEO_LINK_TYPES.includes(t.value);
+}
+
 function updateZipButtonText(row) {
     const btn = row && row.querySelector('.admin-zip-contents-btn');
     if (!btn) return;
+    const isVideo = isVideoRow(row);
     btn.textContent = row._zipListing
-        ? `📦 ZIP contents (${row._zipListing.count})`
-        : '📦 Choose ZIP';
+        ? `${isVideo ? '🎬 Media contents' : '📦 ZIP contents'} (${row._zipListing.count})`
+        : (isVideo ? '🎬 Choose video' : '📦 Choose ZIP');
     const clearBtn = row.querySelector('.admin-zip-row-clear');
     if (clearBtn) clearBtn.style.display = row._zipListing ? '' : 'none';
 }
@@ -10183,6 +10199,8 @@ function updateZipButtonText(row) {
 function onZipContentsClick(row) {
     if (row._zipListing) {
         openZipContentsModal(row);
+    } else if (isVideoRow(row)) {
+        pickVideoForRow(row);
     } else {
         pickZipForRow(row);
     }
@@ -10225,6 +10243,39 @@ function pickZipForRow(row) {
             if (btn) btn.disabled = false;
             updateZipButtonText(row);
         }
+    };
+    input.click();
+}
+
+// Video file (mkv/mp4) select korle ekhane: file name + size niye media listing toiri hoy (ZIP-er moto zip khola hoy na)
+function pickVideoForRow(row) {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'video/*,.mkv,.mp4,.webm,.avi,.mov,.m4v';
+    input.multiple = true;
+    input.onchange = () => {
+        const picked = Array.from(input.files || []);
+        if (!picked.length) return;
+        const files = row._zipListing && row._zipListing.kind === 'media' ? row._zipListing.files.slice() : [];
+        picked.forEach(f => {
+            if (!files.some(x => x.name === f.name && x.size === (f.size || 0))) {
+                files.push({ zip: MEDIA_ZIP_LABEL, name: f.name, size: f.size || 0 });
+            }
+        });
+        const total = files.reduce((sum, f) => sum + (f.size || 0), 0);
+        row._zipListing = {
+            kind: 'media',
+            zipName: MEDIA_ZIP_LABEL,
+            zipSize: total,
+            files,
+            count: files.length,
+            totalSize: total,
+            zipSizes: { [MEDIA_ZIP_LABEL]: total }
+        };
+        const sizeInput = row.querySelector('.admin-link-size');
+        if (sizeInput && !sizeInput.value.trim()) sizeInput.value = formatZipBytes(total);
+        updateZipButtonText(row);
+        openZipContentsModal(row);
     };
     input.click();
 }
@@ -10279,7 +10330,7 @@ function ensureZipContentsModal() {
     overlay.querySelector('.zip-contents-rechoose').addEventListener('click', () => {
         const row = overlay._row;
         closeZipContentsModal();
-        if (row) pickZipForRow(row);
+        if (row) (isVideoRow(row) ? pickVideoForRow(row) : pickZipForRow(row));
     });
     // Folder header toggle (click ba Enter/Space)
     const toggleFolder = (head) => {
@@ -10422,6 +10473,10 @@ function showZipListingModal(listing, row) {
         });
         if (lastSeasonShown !== null) html += '</div></div>';
         body.innerHTML = html;
+        const titleEl = document.getElementById('zipContentsTitle');
+        if (titleEl) titleEl.textContent = listing.kind === 'media' ? 'Media Files' : 'ZIP Archive';
+        const rechooseEl = document.querySelector('#zipContentsOverlay .zip-contents-rechoose');
+        if (rechooseEl) rechooseEl.textContent = listing.kind === 'media' ? 'Add more videos' : 'Add another ZIP';
         // txt / image row click -> viewer (ekbar set, duplicate listener hobe na)
         body.onclick = e => {
             const row = e.target.closest('[data-extra-key]');
