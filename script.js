@@ -3180,13 +3180,17 @@ function renderMoviesByPage(movies, page) {
     });
 
     runWithConcurrencyLimit(paginatedMovies, 4, async (movie, index) => {
-        const imgEl = document.getElementById(`card-poster-${index}`);
-        const ratingEl = document.getElementById(`card-rating-${index}`);
-
         const [tmdb, omdb] = await Promise.all([
             getFullTMDBDetails(movie),
             getOMDbDetails(movie)
         ]);
+
+        // Fetch shesh hobar age grid bodle gele (page/filter change) purono task notun card-e bhul poster
+        // boshato. Tai lekhar aage check kori je ei index-er card-e shotti ei movie-i ache kina.
+        const imgEl = document.getElementById(`card-poster-${index}`);
+        const ratingEl = document.getElementById(`card-rating-${index}`);
+        const ownerCard = imgEl ? imgEl.closest('.movie-card') : null;
+        if (!ownerCard || ownerCard.dataset.movieId !== String(movie.id)) return;
 
         const resolvedPoster = movie.poster || (tmdb && tmdb.poster) || (omdb && omdb.poster) || null;
         if (imgEl && resolvedPoster) {
