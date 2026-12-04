@@ -868,6 +868,50 @@ function ongoingBadgeHTML(movie) {
         : '';
 }
 
+// Poster card-e "Ongoing" tag: DB-te status na thakle background-e TMDB theke check kore tag boshay
+const cardOngoingAttempted = new Set();
+let cardOngoingTimer = null;
+function scheduleCardOngoingCheck() {
+    clearTimeout(cardOngoingTimer);
+    cardOngoingTimer = setTimeout(runCardOngoingCheck, 700);
+}
+async function runCardOngoingCheck() {
+    const cards = Array.from(document.querySelectorAll('.movie-card[data-movie-id]')).slice(0, 40);
+    for (const card of cards) {
+        const id = card.dataset.movieId;
+        const movie = (Array.isArray(allMovies) ? allMovies : []).find(m => String(m.id) === id);
+        if (!movie || movie.tmdbType !== 'tv' || !movie.tmdbId || movie.ongoingOff === true || movie.ongoing === true) continue;
+        if (!tvStatusMap.get(movie.id) && !cardOngoingAttempted.has(id)) {
+            cardOngoingAttempted.add(id);
+            try {
+                const info = await fetchSeasonAirInfo(movie.tmdbId, null);
+                if (info && info.released > 0) {
+                    applyTvStatus(movie.id, { seasonReleased: info.released, seasonFinal: info.finalAired, lastSeason: info.season, nextSeason: info.season, lastAir: info.lastAired || null });
+                }
+            } catch (e) { /* skip */ }
+        }
+        const wrap = card.querySelector('.poster-wrapper');
+        if (wrap && isAutoOngoing(movie) && !wrap.querySelector('.uploading-card-tag, .ongoing-card-tag')) {
+            wrap.insertAdjacentHTML('beforeend', buildStatusTagHTML(movie));
+        }
+    }
+}
+
+// Details page khulle TMDB theke live check: DB-te tvStatus na thakle, latest season-er shesh episode
+// future hole ongoing dhore nei ar badge update kore (sync script-er jonno opekkha lage na)
+async function liveOngoingCheck(movie, tmdbId) {
+    if (!movie || movie.tmdbType !== 'tv') return;
+    const id = movie.tmdbId || tmdbId;
+    if (!id || movie.ongoingOff === true || movie.ongoing === true || tvStatusMap.get(movie.id)) return;
+    try {
+        const info = await fetchSeasonAirInfo(id, null);
+        if (!info || info.released === 0) return;
+        applyTvStatus(movie.id, { seasonReleased: info.released, seasonFinal: info.finalAired, lastSeason: info.season, nextSeason: info.season, lastAir: info.lastAired || null });
+        const slot = document.getElementById('modalOngoingSlot');
+        if (slot && slot.isConnected && isAutoOngoing(movie)) slot.innerHTML = ongoingBadgeHTML(movie);
+    } catch (e) { /* TMDB fail hole skip - ager moto thakbe */ }
+}
+
 function ongoingColumnExists() {
     return Array.isArray(allMovies) && allMovies.length > 0
         && Object.prototype.hasOwnProperty.call(allMovies[0], 'ongoing')
@@ -3108,6 +3152,8 @@ function renderMoviesByPage(movies, page) {
         const serialNumber = ((currentPage - 1) * moviesPerPage) + index + 1;
         const card = document.createElement('div');
         card.className = 'movie-card';
+        card.dataset.movieId = movie.id;
+        scheduleCardOngoingCheck();
 
         const isFav = isMovieFavorited(movie.id);
         card.innerHTML = `
@@ -3283,7 +3329,11 @@ let downloadHTML = '';
             sec.items.forEach((it, iIdx) => {
                 const uid = `${idx}-${iIdx}`;
                 
-                const seasonLabel = sec.label || `Season ${sec.season || idx + 1} Complete 720p`;
+                // Media file hole "Complete" na dekhiye episode range dekhano hoy (jemon "E01-03 Added")
+                const mediaTag = it.zipKind === 'media' ? mediaEpisodeTagFromFiles(it.zipFiles, sec.season || idx + 1) : '';
+                const seasonLabel = mediaTag
+                    ? String(sec.label || `Season ${sec.season || idx + 1} Complete 720p`).replace(/\bComplete\b/i, mediaTag)
+                    : (sec.label || `Season ${sec.season || idx + 1} Complete 720p`);
                 // Season label-e (jemon "Season 1 Complete 720p") already quality
                 // thakte pare - item-er nijer quality dropdown theke asha quality
                 // jog korar age label theke purono quality token soriye newa hocche,
@@ -3519,7 +3569,7 @@ fastServersList.forEach((fs, fIdx) => {
                 <p class="card-tagline" id="modalTagline">${tagline}</p>
                 <p class="card-meta-subtitle">${genre} ${releaseDate !== "N/A" ? '| ' + releaseDate : ''}</p>
                 <div class="card-stats-row">
-                ${ongoingBadgeHTML(movie)}
+                <span id="modalOngoingSlot">${ongoingBadgeHTML(movie)}</span>
                     ${uploadedAtLabel ? `
                     <span class="stat-item">
                         <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.6"/><path d="M12 7V12L15.5 14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -3590,6 +3640,7 @@ fastServersList.forEach((fs, fIdx) => {
         // tai box-e TMDB ID boshano hoy na (Server bar shudhu TMDB ID thakle-i ashe).
         // Shudhu auto (TMDB-based) link hole-i Server 01/02 switcher thakbe.
         verifyAndRenderWatchBox(movie, effectiveWatchLink, title, poster, { id: customWatchLink ? null : resolvedTmdbId, isTV });
+        liveOngoingCheck(movie, resolvedTmdbId);
     }
 
     // Age ei "isRendered" flag-ta timeout-fallback render howar por SHOB
@@ -9786,6 +9837,19 @@ function selectTmdbType(value) {
 
 // ---------- Season blocks (TV) ----------
 
+// Media (video) file-er naam theke episode range: "E01-03 Added" (season-er jonno)
+function mediaEpisodeTagFromFiles(zipFiles, seasonNo) {
+    const nums = [];
+    (Array.isArray(zipFiles) ? zipFiles : []).forEach(f => {
+        const m = String(f.name || '').split('/').pop().match(/\bS(\d{1,2})\s*E(\d{1,3})/i);
+        if (m && (!seasonNo || parseInt(m[1], 10) === Number(seasonNo))) nums.push(parseInt(m[2], 10));
+    });
+    if (!nums.length) return '';
+    const p = n => String(n).padStart(2, '0');
+    const a = Math.min(...nums), b = Math.max(...nums);
+    return `E${p(a)}${b > a ? '-' + p(b) : ''} Added`;
+}
+
 // Coming soon season-er status: add korar por 24 ghonta "Season N added", tarpor "Uploading"
 const COMING_SOON_ADDED_WINDOW_MS = 24 * 60 * 60 * 1000;
 function comingSoonStatusHTML(sec, idx) {
@@ -10391,7 +10455,9 @@ function showZipListingModal(listing, row) {
         sorted.forEach(entry => {
             const zip = entry.zip || listing.zipName;
             const slash = entry.name.lastIndexOf('/');
-            const folder = slash >= 0 ? entry.name.slice(0, slash) : '';
+            // Media (video) listing-e file name-er S01E01 theke season folder bani, jate season-wise sajano hoy
+            const mediaSeason = listing.kind === 'media' ? entry.name.match(/\bS(\d{1,2})\s*E\d/i) : null;
+            const folder = mediaSeason ? `Season ${parseInt(mediaSeason[1], 10)}` : (slash >= 0 ? entry.name.slice(0, slash) : '');
             const base = slash >= 0 ? entry.name.slice(slash + 1) : entry.name;
             const key = zip + '\u0000' + folder;
             if (!sectionMap.has(key)) {
@@ -10439,7 +10505,17 @@ function showZipListingModal(listing, row) {
                         sec.items.forEach(it => { acc.bytes += Number(it.size) || 0; });
                         return acc;
                     }, { count: 0, bytes: 0 });
-                html += `<div class="zip-season-group"><div class="zip-season-head" role="button" tabindex="0" onclick="this.parentNode.classList.toggle('season-collapsed')"><span class="zip-season-icon"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><rect x="2" y="7" width="20" height="13" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 3l4 4 4-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="zip-serial zip-season-badge">${sNo ? 'Season ' + sNo : 'Other'}</span><span class="zip-season-meta">${stat.count} file${stat.count === 1 ? '' : 's'} · ${formatZipBytes(stat.bytes)}</span><span class="zip-folder-chevron">${CHEVRON_SVG}</span></div><div class="zip-season-body">`;
+                // Media listing-e season-er episode range: [S01 E01-03 Added]
+                const epNums = [];
+                sections.filter(sec => seasonOf(sec) === sNo).forEach(sec => sec.items.forEach(it => {
+                    const m = String(it.base || '').match(/\bS(\d{1,2})\s*E(\d{1,3})/i);
+                    if (m && parseInt(m[1], 10) === sNo) epNums.push(parseInt(m[2], 10));
+                }));
+                const padEp = n => String(n).padStart(2, '0');
+                const seasonRangeHTML = (listing.kind === 'media' && sNo && epNums.length)
+                    ? `<span class="zip-season-range">[S${padEp(sNo)} E${padEp(Math.min(...epNums))}-${padEp(Math.max(...epNums))} Added]</span>`
+                    : '';
+                html += `<div class="zip-season-group"><div class="zip-season-head" role="button" tabindex="0" onclick="this.parentNode.classList.toggle('season-collapsed')"><span class="zip-season-icon"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><rect x="2" y="7" width="20" height="13" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 3l4 4 4-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="zip-serial zip-season-badge">${sNo ? 'Season ' + sNo : 'Other'}</span><span class="zip-season-meta">${stat.count} file${stat.count === 1 ? '' : 's'} · ${formatZipBytes(stat.bytes)}</span>${seasonRangeHTML}<span class="zip-folder-chevron">${CHEVRON_SVG}</span></div><div class="zip-season-body">`;
                 lastSeasonShown = sNo;
             }
             const zipNo = zipNumber.get(zip);

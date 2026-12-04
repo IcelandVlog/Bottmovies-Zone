@@ -6725,3 +6725,6 @@ html.light-mode .site-loader-card { background: #ffffff; color: #14161c; }
 .zip-extra-text { margin: 0; white-space: pre-wrap; word-break: break-word; font-size: 13px; line-height: 1.5; font-family: ui-monospace, Menlo, Consolas, monospace; }
 .zip-extra-img { display: block; max-width: 100%; height: auto; margin: 0 auto; border-radius: 8px; }
 .zip-extra-status { text-align: center; opacity: 0.8; padding: 24px 8px; font-size: 14px; }
+/* Media listing: season-er episode range label */
+.zip-season-range { font-size: 12px; font-weight: 700; color: #b6f36a; white-space: nowrap; }
+html.light-mode .zip-season-range { color: #3f7d12; }
