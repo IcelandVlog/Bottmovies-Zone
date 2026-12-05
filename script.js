@@ -1300,7 +1300,26 @@ const heroBackdropCache = new Map();
 let heroDotGroupStarts = []; // maps dot index -> starting slide index for that dot's group
 
 function clearHeroWrapTimeout() {
-    if (heroWrapTimeout) { clearTimeout(heroWrapTimeout); heroWrapTimeout = null; }
+    if (heroWrapTimeout) {
+        clearTimeout(heroWrapTimeout);
+        heroWrapTimeout = null;
+        // Wrap-er snap pending thakle ekhoni real slide-e niye ashi, jate track clone/out-of-range position-e na thake
+        heroPos = heroCurrentIndex + 1;
+        updateHeroTrackPosition(false);
+    }
+}
+
+// Pashe-er slide-er backdrop age theke load kore rakhi, jate fast slide-e black na dekhay
+function preloadHeroNeighbors() {
+    const N = heroSlidesData.length;
+    if (!N) return;
+    [heroCurrentIndex - 1, heroCurrentIndex + 1, heroCurrentIndex + 2].forEach(k => {
+        const movie = heroSlidesData[((k % N) + N) % N];
+        if (!movie) return;
+        fetchHeroBackdrop(movie).then(r => {
+            if (r && r.backdrop) { const im = new Image(); im.src = r.backdrop; }
+        }).catch(() => {});
+    });
 }
 
 function getFeaturedMoviesForHero() {
@@ -1537,6 +1556,7 @@ function renderHeroSlides() {
 function updateHeroTrackPosition(animate = true) {
     const track = document.getElementById('heroTrack');
     if (!track) return;
+    preloadHeroNeighbors();
     track.style.transition = animate ? 'transform 0.6s cubic-bezier(.4,0,.2,1)' : 'none';
     track.style.transform = `translate3d(-${heroPos * 100}%, 0, 0)`;
 
