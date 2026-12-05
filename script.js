@@ -10079,6 +10079,19 @@ const ZIP_TEXT_MAX_BYTES = 512 * 1024;
 const ZIP_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
 const ZIP_IMAGE_EXT_RE = /\.(png|jpe?g|webp|gif)$/i;
 
+// Bulk scan-e Supabase-e onek request ekshathe jay: temporary network/rate-limit error hole kayekbar chesta
+async function retrySupabaseWrite(makeReq, tries = 3) {
+    let res = null;
+    for (let attempt = 1; attempt <= tries; attempt++) {
+        try { res = await makeReq(); } catch (err) { res = { error: err }; }
+        const msg = res && res.error ? String(res.error.message || res.error) : '';
+        const transient = !!msg && /fetch|network|timeout|timed out|rate|temporar|429|5\d\d/i.test(msg);
+        if (!transient || attempt === tries) return res;
+        await new Promise(r => setTimeout(r, 700 * attempt));
+    }
+    return res;
+}
+
 // Txt decode: BOM dekhe UTF-8 / UTF-16 (LE/BE) bujhe nei. UTF-16 file-e NUL byte thake, tai NUL bad deya hoy
 // (Postgres NUL character reject kore, tai na korle save fail hoy).
 function decodeZipText(bytes) {
@@ -10140,12 +10153,13 @@ async function saveZipExtrasForParsed(parsedList) {
                 if (/\.txt$/i.test(base) && e.size <= ZIP_TEXT_MAX_BYTES) {
                     const bytes = await readZipEntryBytes(file, e);
                     const content = decodeZipText(bytes);
-                    const { error } = await supabaseClient.from('zip_text_files').upsert({
+                    const { error } = await retrySupabaseWrite(() => supabaseClient.from('zip_text_files').upsert({
                         file_key: zipTextKey(file.name, e.name, e.size),
                         zip_name: file.name, name: e.name, size: e.size, content: content
-                    }, { onConflict: 'file_key' });
+                    }, { onConflict: 'file_key' }));
                     if (error) throw error;
                     result.saved++;
+                    await new Promise(r => setTimeout(r, 150)); // burst kome jate Supabase-e ekshathe onek request na jay
                 } else if (ZIP_IMAGE_EXT_RE.test(base) && e.size <= ZIP_IMAGE_MAX_BYTES) {
                     const key = zipImageKey(base, e.size);
                     const { data: existing } = await supabaseClient.from('zip_images').select('file_key').eq('file_key', key).maybeSingle();
