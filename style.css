@@ -6728,3 +6728,9 @@ html.light-mode .site-loader-card { background: #ffffff; color: #14161c; }
 /* Media listing: season-er episode range label */
 .zip-season-range { font-size: 12px; font-weight: 700; color: #b6f36a; white-space: nowrap; }
 html.light-mode .zip-season-range { color: #3f7d12; }
+
+/* ZIP text/image save progress */
+.zip-save-progress { position: fixed; left: 50%; transform: translateX(-50%); bottom: 20px; z-index: 99999; width: min(380px, calc(100vw - 32px)); padding: 12px 14px; border-radius: 12px; background: #111827; color: #e5e7eb; border: 1px solid rgba(255, 255, 255, 0.12); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4); font-size: 13px; display: none; }
+.zip-save-progress-bar { margin-top: 8px; height: 6px; border-radius: 4px; background: rgba(255, 255, 255, 0.1); overflow: hidden; }
+.zip-save-progress-bar span { display: block; height: 100%; width: 0; background: #22c55e; transition: width 0.2s ease; }
+

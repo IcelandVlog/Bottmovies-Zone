@@ -10142,9 +10142,38 @@ function bytesToBase64(bytes) {
 }
 
 // Scan kora ZIP-er .txt content + image gulo Supabase-e save kore. Image name+size same hole ager-tai thakle skip.
+// Save progress bar: "Saving ZIP text/image: N/M (P%)"
+function showZipSaveProgress(done, total) {
+    let el = document.getElementById('zipSaveProgress');
+    if (!el) {
+        el = document.createElement('div');
+        el.id = 'zipSaveProgress';
+        el.className = 'zip-save-progress';
+        el.innerHTML = '<div class="zip-save-progress-text"></div><div class="zip-save-progress-bar"><span></span></div>';
+        document.body.appendChild(el);
+    }
+    const pct = total ? Math.min(100, Math.round(done / total * 100)) : 100;
+    el.querySelector('.zip-save-progress-text').textContent = `Saving ZIP text/image: ${Math.min(done, total)}/${total} (${pct}%)`;
+    el.querySelector('.zip-save-progress-bar span').style.width = pct + '%';
+    el.style.display = 'block';
+}
+function hideZipSaveProgress() {
+    const el = document.getElementById('zipSaveProgress');
+    if (el) el.style.display = 'none';
+}
+
 async function saveZipExtrasForParsed(parsedList) {
     if (!supabaseClient) return { saved: 0, failed: 0, firstError: 'Supabase not connected' };
     const result = { saved: 0, failed: 0, firstError: '' };
+    // Mot kotogulo entry save hobe seta age theke gunte progress dekhano
+    let total = 0, done = 0;
+    parsedList.forEach(({ entries }) => (entries || []).forEach(e => {
+        if (e.isDir) return;
+        const b = e.name.split('/').pop();
+        if ((/\.txt$/i.test(b) && e.size <= ZIP_TEXT_MAX_BYTES) || (ZIP_IMAGE_EXT_RE.test(b) && e.size <= ZIP_IMAGE_MAX_BYTES)) total++;
+    }));
+    const tick = () => { done++; showZipSaveProgress(done, total); };
+    if (total > 0) showZipSaveProgress(0, total);
     for (const { file, entries } of parsedList) {
         for (const e of entries) {
             if (e.isDir) continue;
@@ -10158,27 +10187,28 @@ async function saveZipExtrasForParsed(parsedList) {
                         zip_name: file.name, name: e.name, size: e.size, content: content
                     }, { onConflict: 'file_key' }));
                     if (error) throw error;
-                    result.saved++;
+                    result.saved++; tick();
                     await new Promise(r => setTimeout(r, 150)); // burst kome jate Supabase-e ekshathe onek request na jay
                 } else if (ZIP_IMAGE_EXT_RE.test(base) && e.size <= ZIP_IMAGE_MAX_BYTES) {
                     const key = zipImageKey(base, e.size);
                     const { data: existing } = await supabaseClient.from('zip_images').select('file_key').eq('file_key', key).maybeSingle();
-                    if (existing) { result.saved++; continue; } // same name + size: already saved, skip
+                    if (existing) { result.saved++; tick(); continue; } // same name + size: already saved, skip
                     const bytes = await readZipEntryBytes(file, e);
                     // Storage bucket-er policy-r bodole image ta zip_images table-e base64 data URL hisebe thake
                     const url = 'data:' + zipImageMime(base) + ';base64,' + bytesToBase64(bytes);
                     const { error } = await supabaseClient.from('zip_images').upsert({ file_key: key, name: base, size: e.size, url: url }, { onConflict: 'file_key' });
                     if (error) throw new Error('table insert: ' + error.message);
-                    result.saved++;
+                    result.saved++; tick();
                 }
             } catch (err) {
                 const msg = err && err.message ? err.message : String(err);
-                result.failed++;
+                result.failed++; tick();
                 if (!result.firstError) result.firstError = e.name + ': ' + msg;
                 console.warn('ZIP extra save skipped:', e.name, msg);
             }
         }
     }
+    hideZipSaveProgress();
     return result;
 }
 
