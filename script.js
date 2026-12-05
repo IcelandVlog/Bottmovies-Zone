@@ -1071,7 +1071,8 @@ function buildPublicZipButtonsHTML(movie) {
         // Proti season/quality-r ZIP ekta alada group (1, 2, 3...) hishebe dekhabe
         const files = [];
         listings.forEach(l => {
-            l.files.forEach(f => files.push({ zip: l.label || f.zip, name: f.name, size: f.size }));
+            // zip: group-er label (display); extraZip: asol ZIP-er nam (txt save-er key-er jonno)
+            l.files.forEach(f => files.push({ zip: l.label || f.zip, name: f.name, size: f.size, extras: f.extras, extraZip: f.zip }));
         });
         merged = {
             zipName: String(movie.title || 'ZIP contents'),
@@ -10557,7 +10558,7 @@ function showZipListingModal(listing, row) {
             }
             const kind = zipEntryKind(base);
             const extraKind = /\.txt$/i.test(base) ? (entry.size <= ZIP_TEXT_MAX_BYTES ? 'text' : null) : (ZIP_IMAGE_EXT_RE.test(base) && entry.size <= ZIP_IMAGE_MAX_BYTES ? 'image' : null);
-            const extraKey = extraKind === 'text' ? zipTextKey(zip, entry.name, entry.size) : (extraKind === 'image' ? zipImageKey(base, entry.size) : '');
+            const extraKey = extraKind === 'text' ? zipTextKey(entry.extraZip || zip, entry.name, entry.size) : (extraKind === 'image' ? zipImageKey(base, entry.size) : '');
             sectionMap.get(key).items.push({ base, size: entry.size, kind: kind, extraKind: extraKind, extraKey: extraKey });
         });
         const multiZip = new Set(sections.map(sec => sec.zip)).size > 1;
