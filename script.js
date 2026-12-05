@@ -629,8 +629,25 @@ function hasComingSoonSeason(movie) {
     const blocks = Array.isArray(movie && movie.downloadBlocks) ? movie.downloadBlocks : [];
     return blocks.some(sec => sec && sec.comingSoon === true);
 }
+// Card-er status tag:
+//  - coming soon season add holo: 1 din "Season N uploaded", tarpor "Uploading"
+//  - sob coming soon untick holo: 1 din "Completed"
 function buildStatusTagHTML(movie) {
-    if (hasComingSoonSeason(movie)) return '<span class="uploading-card-tag">Uploading</span>';
+    const DAY = 24 * 60 * 60 * 1000;
+    const now = Date.now();
+    const blocks = Array.isArray(movie && movie.downloadBlocks) ? movie.downloadBlocks : [];
+    const coming = blocks.filter(sec => sec && sec.comingSoon === true);
+    if (coming.length) {
+        const ms = sec => Date.parse(sec.comingSoonSince || '') || 0;
+        const latest = coming.reduce((a, b) => (ms(b) > ms(a) ? b : a));
+        if (ms(latest) && now - ms(latest) < DAY) {
+            const no = latest.season || (blocks.indexOf(latest) + 1);
+            return `<span class="uploaded-card-tag">Season ${no} uploaded</span>`;
+        }
+        return '<span class="uploading-card-tag">Uploading</span>';
+    }
+    const doneMs = blocks.reduce((mx, sec) => Math.max(mx, Date.parse((sec && sec.completedAt) || '') || 0), 0);
+    if (doneMs && now - doneMs < DAY) return '<span class="completed-card-tag">Completed</span>';
     if (isOngoingActive(movie)) return '<span class="ongoing-card-tag">Ongoing</span>';
     return '';
 }
@@ -891,7 +908,7 @@ async function runCardOngoingCheck() {
             } catch (e) { /* skip */ }
         }
         const wrap = card.querySelector('.poster-wrapper');
-        if (wrap && isAutoOngoing(movie) && !wrap.querySelector('.uploading-card-tag, .ongoing-card-tag')) {
+        if (wrap && isAutoOngoing(movie) && !wrap.querySelector('.uploading-card-tag, .ongoing-card-tag, .uploaded-card-tag, .completed-card-tag')) {
             wrap.insertAdjacentHTML('beforeend', buildStatusTagHTML(movie));
         }
     }
@@ -9933,6 +9950,7 @@ function addSeasonBlock(data) {
         <button type="button" class="admin-add-row-btn admin-add-season-link-btn">+ Add File Link</button>
     `;
     block.dataset.comingSince = data.comingSoonSince || '';
+    block.dataset.comingDone = data.completedAt || '';
     list.appendChild(block);
 
     const linksContainer = block.querySelector('.admin-season-links');
@@ -9951,9 +9969,13 @@ function addSeasonBlock(data) {
         // Tick dile "{Coming Soon}" boshe; khule dile abar "Complete" label-e firbe
         if (fromUser && on) {
             block.dataset.comingSince = new Date().toISOString(); // notun "added" time
+            block.dataset.comingDone = '';
             const idx = Array.from(list.children).indexOf(block) + 1;
             labelInput.value = comingSoonLabel(labelInput.value, idx);
-        } else if (fromUser && !on && !/complete/i.test(labelInput.value)) {
+        } else if (fromUser && !on) {
+            block.dataset.comingDone = new Date().toISOString(); // "completed" time (1 din card-e dekhabe)
+        }
+        if (fromUser && !on && !/complete/i.test(labelInput.value)) {
             labelInput.value = `${labelInput.value.replace(/\s*\{Coming Soon\}\s*$/i, '').trim() || 'Season'} Complete`;
         }
     };
@@ -10750,7 +10772,7 @@ function collectSeasons() {
             const fileType = typeSelect ? typeSelect.value : 'zip';
             items.push({ link, size, quality, fileType, ...zipFieldsForRow(row) });
         });
-        if (items.length > 0) result.push({ label, season: idx + 1, items });
+        if (items.length > 0) result.push({ label, season: idx + 1, items, completedAt: block.dataset.comingDone || '' });
     });
     return result;
 }

@@ -6734,3 +6734,11 @@ html.light-mode .zip-season-range { color: #3f7d12; }
 .zip-save-progress-bar { margin-top: 8px; height: 6px; border-radius: 4px; background: rgba(255, 255, 255, 0.1); overflow: hidden; }
 .zip-save-progress-bar span { display: block; height: 100%; width: 0; background: #22c55e; transition: width 0.2s ease; }
 
+/* Card status tag: "Season N uploaded" (1 din) ar "Completed" (1 din) */
+.uploaded-card-tag, .completed-card-tag { position: absolute; right: 8px; bottom: 8px; z-index: 3; padding: 3px 9px; border-radius: 999px; font-size: 10px; font-weight: 800; letter-spacing: .6px; text-transform: uppercase; border: 1px solid; background: rgba(10, 12, 18, 0.78); pointer-events: none; }
+.uploaded-card-tag { color: #38bdf8; border-color: #38bdf8; }
+.completed-card-tag { color: #22c55e; border-color: #22c55e; }
+html.light-mode .uploaded-card-tag { color: #0369a1; background: rgba(255, 255, 255, 0.92); border-color: #0369a1; }
+html.light-mode .completed-card-tag { color: #15803d; background: rgba(255, 255, 255, 0.92); border-color: #15803d; }
+.card-poster-side .uploaded-card-tag, .card-poster-side .completed-card-tag { z-index: 5; }
+
