@@ -636,18 +636,28 @@ function buildStatusTagHTML(movie) {
     const DAY = 24 * 60 * 60 * 1000;
     const now = Date.now();
     const blocks = Array.isArray(movie && movie.downloadBlocks) ? movie.downloadBlocks : [];
+    const idxOf = sec => (Number(sec.season) || (blocks.indexOf(sec) + 1));
     const coming = blocks.filter(sec => sec && sec.comingSoon === true);
+
+    // (1) Kono season upload complete holo: 24 ghonta "Season N uploaded" (N = oi season)
+    let lastDone = null, lastDoneMs = 0;
+    blocks.forEach(sec => {
+        const ms = Date.parse((sec && sec.completedAt) || '') || 0;
+        if (ms > lastDoneMs) { lastDoneMs = ms; lastDone = sec; }
+    });
+    if (lastDone && now - lastDoneMs < DAY) {
+        // Onno season ekhono coming soon thakle "Season N uploaded", na thakle "Completed"
+        if (coming.length) return `<span class="uploaded-card-tag">Season ${idxOf(lastDone)} uploaded</span>`;
+        return '<span class="completed-card-tag">Completed</span>';
+    }
+
+    // (2) Coming soon tick thakle: "Season N uploading" (jotokhon untick na hoy)
     if (coming.length) {
         const ms = sec => Date.parse(sec.comingSoonSince || '') || 0;
         const latest = coming.reduce((a, b) => (ms(b) > ms(a) ? b : a));
-        if (ms(latest) && now - ms(latest) < DAY) {
-            const no = latest.season || (blocks.indexOf(latest) + 1);
-            return `<span class="uploaded-card-tag">Season ${no} uploaded</span>`;
-        }
-        return '<span class="uploading-card-tag">Uploading</span>';
+        return `<span class="uploading-card-tag">Season ${idxOf(latest)} uploading</span>`;
     }
-    const doneMs = blocks.reduce((mx, sec) => Math.max(mx, Date.parse((sec && sec.completedAt) || '') || 0), 0);
-    if (doneMs && now - doneMs < DAY) return '<span class="completed-card-tag">Completed</span>';
+
     if (isOngoingActive(movie)) return '<span class="ongoing-card-tag">Ongoing</span>';
     return '';
 }
@@ -9920,12 +9930,7 @@ function mediaEpisodeTagFromFiles(zipFiles, seasonNo) {
 // Coming soon season-er status: add korar por 24 ghonta "Season N added", tarpor "Uploading"
 const COMING_SOON_ADDED_WINDOW_MS = 24 * 60 * 60 * 1000;
 function comingSoonStatusHTML(sec, idx) {
-    const since = sec && sec.comingSoonSince ? Date.parse(sec.comingSoonSince) : NaN;
-    const addedRecently = !isNaN(since) && (Date.now() - since) < COMING_SOON_ADDED_WINDOW_MS;
-    if (addedRecently) {
-        const seasonNo = sec.season || idx + 1;
-        return `<span class="season-added-badge">Season ${seasonNo} added</span>`;
-    }
+    // Coming soon season-er jaygay sob shomoy "Uploading" dekhabe
     return '<span class="uploading-badge"><span class="uploading-icon">⏳</span>Uploading</span>';
 }
 
