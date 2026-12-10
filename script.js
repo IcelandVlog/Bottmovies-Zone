@@ -213,6 +213,9 @@ function resolveManualSeasonTrailerFallback(movie, isTV, preferredSeason) {
     if (preferredSeason != null) {
         const direct = getManualSeasonTrailer(movie, preferredSeason);
         if (direct) return { key: direct.key, thumb: direct.thumb, season: preferredSeason };
+        // Ei season-er nijer manual link na thakle onno season-er manual link dekhano hobe na -
+        // oi season-er trailer auto (TMDB) load hobe
+        return null;
     }
     let bestSeason = null;
     movie.seasonTrailers.forEach(st => {
