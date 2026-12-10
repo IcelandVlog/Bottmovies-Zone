@@ -642,24 +642,17 @@ function buildStatusTagHTML(movie) {
     const idxOf = sec => (Number(sec.season) || (blocks.indexOf(sec) + 1));
     const coming = blocks.filter(sec => sec && sec.comingSoon === true);
 
-    // (1) Kono season upload complete holo: 24 ghonta "Season N uploaded" (N = oi season)
-    let lastDone = null, lastDoneMs = 0;
-    blocks.forEach(sec => {
-        const ms = Date.parse((sec && sec.completedAt) || '') || 0;
-        if (ms > lastDoneMs) { lastDoneMs = ms; lastDone = sec; }
-    });
-    if (lastDone && now - lastDoneMs < DAY) {
-        // Onno season ekhono coming soon thakle "Season N uploaded", na thakle "Completed"
-        if (coming.length) return `<span class="uploaded-card-tag">Season ${idxOf(lastDone)} uploaded</span>`;
-        return '<span class="completed-card-tag">Completed</span>';
-    }
-
-    // (2) Coming soon tick thakle: "Season N uploading" (jotokhon untick na hoy)
+    // (1) Kono season-e coming soon tick thakle: "Season N uploaded" (N = latest coming season)
     if (coming.length) {
         const ms = sec => Date.parse(sec.comingSoonSince || '') || 0;
         const latest = coming.reduce((a, b) => (ms(b) > ms(a) ? b : a));
-        return `<span class="uploading-card-tag">Season ${idxOf(latest)} uploading</span>`;
+        return `<span class="uploaded-card-tag">Season ${idxOf(latest)} uploaded</span>`;
     }
+
+    // (2) Kono coming soon nai, ar shesh upload complete holo 24 ghonta age: "Completed"
+    let lastDoneMs = 0;
+    blocks.forEach(sec => { lastDoneMs = Math.max(lastDoneMs, Date.parse((sec && sec.completedAt) || '') || 0); });
+    if (lastDoneMs && now - lastDoneMs < DAY) return '<span class="completed-card-tag">Completed</span>';
 
     if (isOngoingActive(movie)) return '<span class="ongoing-card-tag">Ongoing</span>';
     return '';
