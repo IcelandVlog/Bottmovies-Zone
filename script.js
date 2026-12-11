@@ -2256,6 +2256,20 @@ async function resolveTmdbMatch(movie) {
         }
     }
 
+    // Title-e year thakle (jemon "Dracula (2020)") stored TMDB id-er release year oi year-er sathe na mile
+    // oi TMDB data use kora hobe na - tokhon title-er year-i thakbe, ar title diye year-matched search hobe
+    const titleYearHint = (String(movie.searchName || movie.title || '').match(/\(\s*((?:19|20)\d{2})(?:\s*[-–]\s*\d{2,4})?\s*\)/) || [])[1] || null;
+    if (matchId && titleYearHint) {
+        try {
+            const chkRes = await fetchWithTimeout(`${TMDB_BASE_URL}/${mediaType}/${matchId}?api_key=${TMDB_API_KEY}`, {}, 6000);
+            if (chkRes.ok) {
+                const chk = await chkRes.json();
+                const realYear = String(chk.release_date || chk.first_air_date || '').slice(0, 4);
+                if (realYear && realYear !== titleYearHint) matchId = null;
+            }
+        } catch (e) { /* check fail hole stored id-i thakbe */ }
+    }
+
     if (!matchId && (movie.title || movie.searchName)) {
         const rawTitle = (movie.searchName || movie.title || '');
         // Title-e "(2017-20)" / "(2017-2020)" / "(2024)" type year hint thakle
@@ -2273,8 +2287,10 @@ async function resolveTmdbMatch(movie) {
         const searchRes = await fetchWithTimeout(`${TMDB_BASE_URL}/search/multi?api_key=${TMDB_API_KEY}&query=${encodeURIComponent(cleanQuery)}`, {}, 6000);
         if (searchRes.ok) {
             const searchData = await searchRes.json();
+            // Admin je type select korechhe (TV/Movie) shei type-er result-i nebo - TV select korle movie ashbe na
+            const explicitType = movie.tmdbType === 'tv' || movie.tmdbType === 'movie' ? movie.tmdbType : null;
             const candidates = (searchData && Array.isArray(searchData.results) ? searchData.results : [])
-                .filter(item => item.media_type === 'movie' || item.media_type === 'tv');
+                .filter(item => explicitType ? item.media_type === explicitType : (item.media_type === 'movie' || item.media_type === 'tv'));
             if (candidates.length > 0) {
                 const normalize = (s) => String(s || '').toLowerCase().trim();
                 const cleanQueryNorm = normalize(cleanQuery);
