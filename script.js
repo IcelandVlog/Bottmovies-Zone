@@ -654,9 +654,9 @@ function buildStatusTagHTML(movie) {
         // (1) Link add/upload complete holo ar onno season-e coming soon tick: "Season M uploaded" (24 ghonta)
         if (recentDone) return `<span class="uploaded-card-tag">Season ${idxOf(lastDone)} uploaded</span>`;
         // (2) Coming soon season-er jonno: "Season N uploading" (season box-er moto)
-        const ms = sec => Date.parse(sec.comingSoonSince || '') || 0;
-        const latest = coming.reduce((a, b) => (ms(b) > ms(a) ? b : a));
-        return `<span class="uploading-card-tag">Season ${idxOf(latest)} uploading</span>`;
+        // Shob coming soon season-er number: "Season 2, 3 uploading"
+        const nums = coming.map(idxOf).sort((x, y) => x - y);
+        return `<span class="uploading-card-tag">Season ${nums.join(', ')} uploading</span>`;
     }
 
     // (3) Kono coming soon nai, ar shesh upload complete holo 24 ghonta age: "Completed"
