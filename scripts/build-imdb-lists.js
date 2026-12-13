@@ -23,7 +23,7 @@ const ROOT = path.join(__dirname, '..');
 const DIR = process.argv[2] ? path.resolve(process.argv[2]) : path.join(ROOT, 'IMDB');
 const OUT = path.join(ROOT, 'imdb-lists.json');
 
-const LIST_SIZE = 500;        // proti list-e koto item
+const LIST_SIZE = 2000;       // proti list-e koto item (IMDb file theke beshi content)
 const MIN_VOTES_POP = 10000;  // ei-er kom vote-er content bad
 const MIN_VOTES_TOP = 25000;  // Top Rated-er jonno minimum vote (ektu bhalo rating-er onno filter)
 
@@ -103,6 +103,7 @@ async function tmdbFind(imdbId) {
             type: b.titleType === 'movie' ? 'movie' : 'tv',
             title: b.primaryTitle,
             year: b.startYear && b.startYear !== NULL ? b.startYear : '',
+            genres: b.genres && b.genres !== NULL ? b.genres.split(',') : [],
             rating: rt.rating,
             votes: rt.votes
         });

@@ -6742,3 +6742,6 @@ html.light-mode .uploaded-card-tag { color: #0369a1; background: rgba(255, 255, 
 html.light-mode .completed-card-tag { color: #15803d; background: rgba(255, 255, 255, 0.92); border-color: #15803d; }
 .card-poster-side .uploaded-card-tag, .card-poster-side .completed-card-tag { z-index: 5; }
 
+
+/* IMDb / TMDB source chips under Sort by */
+.browse-source-row { margin-top: 8px; }

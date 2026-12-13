@@ -14964,6 +14964,11 @@ const BROWSE_SORT_OPTIONS = [
     { key: 'popular', label: 'Most popular' },
     { key: 'top',     label: 'Top rated' }
 ];
+// Sort chip-er source: IMDb list (imdb-lists.json) na TMDB discover
+const BROWSE_SOURCE_OPTIONS = [
+    { key: 'imdb', label: 'IMDb' },
+    { key: 'tmdb', label: 'TMDB' }
+];
 // Genre jeta TMDB-te ei type-e nei, tar bodole keyword ID (TMDB keyword: horror = 10292)
 const BROWSE_KEYWORD_FALLBACK = { 'Horror': 10292, 'Romance': 9799 };
 const BROWSE_CHIP_COLORS = ['#ef4444', '#a78bfa', '#f59e0b', '#22c55e', '#f472b6', '#38bdf8', '#fb7185', '#60a5fa', '#2dd4bf', '#c084fc', '#facc15', '#34d399', '#f97316', '#818cf8'];
@@ -14974,6 +14979,7 @@ const browseState = {
     ottSel: new Set(),   // provider ID-er set
     typeSel: 'all',      // 'all' | 'movie' | 'tv'
     sortSel: null,       // null | 'popular' | 'top' (Sort by chip; null = kono sort select kora nai)
+    sourceSel: 'imdb',   // 'imdb' | 'tmdb' (Sort by-er source; default IMDb)
     animeSel: false,     // Anime filter (Japanese-language Animation)
     page: 1,
     items: [],
@@ -15075,11 +15081,35 @@ function toggleBrowseType(key) {
 
 function renderBrowseSortChips() {
     const row = document.getElementById('browseSortChips');
+    if (row) {
+        row.innerHTML = BROWSE_SORT_OPTIONS.map((o, i) => {
+            const selected = browseState.sortSel === o.key;
+            return `<button type="button" class="browse-chip" style="--c:${browseChipColor(i + 16)}" aria-pressed="${selected}" onclick="toggleBrowseSort('${o.key}')">${escapeHtml(o.label)}</button>`;
+        }).join('');
+    }
+    renderBrowseSourceChips();
+}
+
+// Source chip (IMDb / TMDB) shudhu Sort by select thakle dekhay
+function renderBrowseSourceChips() {
+    const row = document.getElementById('browseSourceChips');
     if (!row) return;
-    row.innerHTML = BROWSE_SORT_OPTIONS.map((o, i) => {
-        const selected = browseState.sortSel === o.key;
-        return `<button type="button" class="browse-chip" style="--c:${browseChipColor(i + 16)}" aria-pressed="${selected}" onclick="toggleBrowseSort('${o.key}')">${escapeHtml(o.label)}</button>`;
+    if (browseState.sortSel === null) {
+        row.style.display = 'none';
+        row.innerHTML = '';
+        return;
+    }
+    row.style.display = '';
+    row.innerHTML = BROWSE_SOURCE_OPTIONS.map((o, i) => {
+        const selected = browseState.sourceSel === o.key;
+        return `<button type="button" class="browse-chip" style="--c:${browseChipColor(i + 19)}" aria-pressed="${selected}" onclick="toggleBrowseSource('${o.key}')">${escapeHtml(o.label)}</button>`;
     }).join('');
+}
+
+function toggleBrowseSource(key) {
+    browseState.sourceSel = key;
+    renderBrowseSourceChips();
+    onBrowseFilterChanged();
 }
 
 function toggleBrowseSort(key) {
@@ -15133,6 +15163,7 @@ function clearBrowseFilters() {
     browseState.animeSel = false;
     browseState.typeSel = 'all';
     browseState.sortSel = null;
+    browseState.sourceSel = 'imdb';
     renderBrowseSortChips();
     renderBrowseTypeChips();
     renderGenreChips();
@@ -15148,7 +15179,10 @@ function onBrowseFilterChanged() {
         parts.push(BROWSE_TYPE_OPTIONS.find(t => t.key === browseState.typeSel).label);
     }
     if (browseState.animeSel) parts.push('Anime');
-    if (browseState.sortSel) parts.push(BROWSE_SORT_OPTIONS.find(o => o.key === browseState.sortSel).label);
+    if (browseState.sortSel) {
+        const src = BROWSE_SOURCE_OPTIONS.find(o => o.key === browseState.sourceSel).label;
+        parts.push(BROWSE_SORT_OPTIONS.find(o => o.key === browseState.sortSel).label + ' (' + src + ')');
+    }
     if (browseState.genreSel.size) parts.push([...browseState.genreSel].join(', '));
     if (browseState.ottSel.size) {
         parts.push(BROWSE_OTT_PROVIDERS.filter(p => browseState.ottSel.has(p.id)).map(p => p.name).join(', '));
@@ -15216,13 +15250,37 @@ function getImdbLists() {
         .catch(() => { imdbListsCache = null; return null; });
 }
 
-// Shudhu Sort by select thakle ar genre/OTT/Anime filter na thakle IMDb list byabohar hoy
-function browseUsesImdbList() {
+// Sort by select thakle ar source IMDb hole IMDb list-i byabohar hobe.
+// OTT / Anime filter IMDb list-e nei, tai oi khetre TMDB discover-e fallback hoy.
+function browseImdbEligible() {
     return browseState.sortSel !== null
-        && browseState.genreSel.size === 0
+        && browseState.sourceSel === 'imdb'
         && browseState.ottSel.size === 0
-        && !browseState.animeSel
-        && !!imdbListsCache;
+        && !browseState.animeSel;
+}
+
+function browseUsesImdbList() {
+    return browseImdbEligible() && !!imdbListsCache;
+}
+
+// TMDB genre name -> IMDb genre name (IMDb dataset-e naam alada)
+const IMDB_GENRE_MAP = {
+    'Science Fiction': ['Sci-Fi'],
+    'Sci-Fi & Fantasy': ['Sci-Fi', 'Fantasy'],
+    'Action & Adventure': ['Action', 'Adventure'],
+    'War & Politics': ['War'],
+    'Kids': ['Family'],
+    'Reality': ['Reality-TV'],
+    'Soap': ['Drama'],
+    'Talk': ['Talk-Show']
+};
+
+function imdbGenresForSelection() {
+    const want = new Set();
+    browseState.genreSel.forEach(name => {
+        (IMDB_GENRE_MAP[name] || [name]).forEach(g => want.add(g));
+    });
+    return want;
 }
 
 function imdbItemToBrowseItem(x) {
@@ -15244,9 +15302,11 @@ function imdbItemToBrowseItem(x) {
 function loadBrowseFromImdbList(reqId) {
     const key = browseState.sortSel === 'top' ? 'topRated' : 'mostPopular';
     const list = (imdbListsCache && imdbListsCache[key]) || [];
+    const wantGenres = browseState.genreSel.size ? imdbGenresForSelection() : null;
     const filtered = list.filter(x => {
-        if (browseState.typeSel === 'movie') return x.type === 'movie';
-        if (browseState.typeSel === 'tv') return x.type === 'tv';
+        if (browseState.typeSel === 'movie' && x.type !== 'movie') return false;
+        if (browseState.typeSel === 'tv' && x.type !== 'tv') return false;
+        if (wantGenres && !(x.genres || []).some(g => wantGenres.has(g))) return false;
         return true;
     });
     const start = (browseState.page - 1) * IMDB_PAGE_SIZE;
@@ -15279,9 +15339,16 @@ async function loadBrowseResults(reset) {
     if (!hasFilter) return;
     if (browseState.loading || !browseState.hasMore && !reset) return;
     // IMDb list ekhono load hoy ni: load kore abar load korbo
-    if (browseState.sortSel !== null && imdbListsCache === undefined
-        && browseState.genreSel.size === 0 && browseState.ottSel.size === 0 && !browseState.animeSel) {
+    if (browseImdbEligible() && imdbListsCache === undefined) {
         getImdbLists().then(() => loadBrowseResults(true));
+        return;
+    }
+    // IMDb select kora but imdb-lists.json nei: TMDB content dekhano jabe na, clear message dekhabo
+    if (browseImdbEligible() && imdbListsCache === null) {
+        browseState.hasMore = false;
+        renderBrowseResults();
+        const status = document.getElementById('browseStatus');
+        if (status) status.textContent = 'IMDb list is not available yet. Run scripts/build-imdb-lists.js to create imdb-lists.json.';
         return;
     }
     if (!TMDB_API_KEY) return;
