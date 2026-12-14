@@ -18,6 +18,19 @@ let lastYoutubeTrailerError = null;
 // version bariye purono (somvoto vul) cache-gula automatically invalidate
 // kora hocche - shobar browser-e notun kore fresh/thik trailer khoja hobe.
 const YT_TRAILER_STORAGE_KEY = 'bmz_yt_trailer_cache_v2';
+// Jei YouTube video-r thumbnail 404 (video delete/private) tar ID ekhane jomano thake - search ar TMDB result-e eta skip hoy
+const DEAD_YT_KEY_STORAGE = 'bmz_dead_yt_keys';
+function getDeadYoutubeKeys() {
+    try { return new Set(JSON.parse(localStorage.getItem(DEAD_YT_KEY_STORAGE) || '[]')); } catch (e) { return new Set(); }
+}
+function markDeadYoutubeKey(id) {
+    if (!id) return;
+    try {
+        const s = getDeadYoutubeKeys();
+        s.add(id);
+        localStorage.setItem(DEAD_YT_KEY_STORAGE, JSON.stringify([...s].slice(-500)));
+    } catch (e) { /* storage disabled - ignore */ }
+}
 const YT_TRAILER_FOUND_TTL_MS = 30 * 24 * 60 * 60 * 1000;   // 30 days for a found trailer
 const YT_TRAILER_MISS_TTL_MS = 24 * 60 * 60 * 1000;         // 1 day for "nothing found"
 
@@ -95,8 +108,14 @@ async function getSeasonTrailerByLanguageFallback(tvId, seasonNumber) {
             return null;
         }
     };
-    const keys = await Promise.all(TMDB_TRAILER_LANGUAGES.map(tryLang));
-    return keys.find(k => k) || null;
+    // Ekshathe onek request ekta-ar por ekta TMDB rate-limit-e pore (season-1 fail hoy), tai choto batch-e
+    for (let i = 0; i < TMDB_TRAILER_LANGUAGES.length; i += 4) {
+        const batch = TMDB_TRAILER_LANGUAGES.slice(i, i + 4);
+        const keys = await Promise.all(batch.map(tryLang));
+        const found = keys.find(k => k);
+        if (found) return found;
+    }
+    return null;
 }
 // TMDB videos endpoint default-e shudhu en-US language-tag-er video dey. Onek season-er
 // trailer language-tag chara (null) ba onno language-e thake, tai ei filter diye
@@ -109,7 +128,11 @@ async function getLatestSeasonTrailerKey(tvId, seasonNumber) {
 
     const promise = (async () => {
         try {
-            const res = await fetchWithTimeout(`${TMDB_BASE_URL}/tv/${tvId}/season/${seasonNumber}/videos?api_key=${TMDB_API_KEY}&${TMDB_VIDEO_LANG_PARAM}`, {}, 6000);
+            let res = await fetchWithTimeout(`${TMDB_BASE_URL}/tv/${tvId}/season/${seasonNumber}/videos?api_key=${TMDB_API_KEY}&${TMDB_VIDEO_LANG_PARAM}`, {}, 6000);
+            if (res.status === 429) {
+                await new Promise(r => setTimeout(r, 1200));
+                res = await fetchWithTimeout(`${TMDB_BASE_URL}/tv/${tvId}/season/${seasonNumber}/videos?api_key=${TMDB_API_KEY}&${TMDB_VIDEO_LANG_PARAM}`, {}, 6000);
+            }
             if (res.ok) {
                 const data = await res.json();
                 const key = pickBestTrailerFromResults(data.results);
@@ -123,7 +146,10 @@ async function getLatestSeasonTrailerKey(tvId, seasonNumber) {
     })();
 
     seasonTrailerCache.set(cacheKey, promise);
-    return promise;
+    const result = await promise;
+    // "Not found" result cache kora hobe na - trailer pore release hole porer bar khulle abar check hobe
+    if (!result) seasonTrailerCache.delete(cacheKey);
+    return result;
 }
 
 // Season-specific video na paoya gele (khub common - TMDB-e beshirbhag
@@ -150,7 +176,9 @@ async function getShowLevelTrailerKey(tvId) {
     })();
 
     showTrailerCache.set(cacheKey, promise);
-    return promise;
+    const result = await promise;
+    if (!result) showTrailerCache.delete(cacheKey);
+    return result;
 }
 
 // Shudhu shei season-gulo return kore jar episode ase ebong release hoyeche.
@@ -201,6 +229,23 @@ function buildTrailerComingSoonHTML(subText) {
 // Admin panel theke series-er kono ekta specific season-er jonno manually
 // trailer link/thumbnail deya thakle (movie.seasonTrailers), seta returns kore.
 // Na thakle null - tokhon caller auto (TMDB/YouTube) trailer khujbe.
+// Ekta season-er trailer ache kina: admin manual (link/thumb) age, na hole TMDB season video.
+async function resolveSeasonTrailerInfo(movie, tvId, seasonNumber) {
+    const manual = getManualSeasonTrailer(movie, seasonNumber);
+    if (manual && (manual.key || manual.thumb)) return { key: manual.key, thumb: manual.thumb };
+    const key = await getSeasonTrailerKeyWithYoutube(movie, tvId, seasonNumber);
+    return key ? { key, thumb: null } : null;
+}
+
+// Prothome TMDB season video, na paile YouTube-e oi season-er-i trailer khoja (season filter shoho)
+async function getSeasonTrailerKeyWithYoutube(movie, tvId, seasonNumber) {
+    const key = await getLatestSeasonTrailerKey(tvId, seasonNumber);
+    if (key && !getDeadYoutubeKeys().has(key)) return key;
+    const title = (movie && movie.title) || '';
+    if (!title) return null;
+    return searchYoutubeTrailer(title, null, seasonNumber);
+}
+
 function getManualSeasonTrailer(movie, seasonNumber) {
     if (!movie || seasonNumber == null || !Array.isArray(movie.seasonTrailers) || !movie.seasonTrailers.length) return null;
     const entry = movie.seasonTrailers.find(st => st && Number(st.season) === Number(seasonNumber));
@@ -453,12 +498,15 @@ function getSignificantTitleWords(title) {
 // tai Google Cloud Console-e "Websites" restriction diye site-r domain-e lock kora ache.
 // Quota bachate age localStorage-e cache kora result check kora hoy (found ba not-found
 // dutai), tারপর tobe live API call kora hoy।
-async function searchYoutubeTrailer(title, year) {
+// seasonNo diye dile shudhu oi season-er video-i neya hoy (onno season-er video na).
+// Season label na thakle shudhu Season 1-er jonno neya hoy (Season 1 trailer-e prayshoi "Season 1" lekha thake na).
+async function searchYoutubeTrailer(title, year, seasonNo = null) {
     if (!YOUTUBE_API_KEY || !title) return null;
-    const cacheKey = `${title.toLowerCase()}|${year || ''}`;
+    const cacheKey = `${title.toLowerCase()}|${year || ''}${seasonNo != null ? '|s' + seasonNo : ''}`;
     if (youtubeTrailerCache.has(cacheKey)) return youtubeTrailerCache.get(cacheKey);
 
-    const persisted = getPersistedTrailerKey(cacheKey);
+    let persisted = getPersistedTrailerKey(cacheKey);
+    if (persisted && getDeadYoutubeKeys().has(persisted)) persisted = undefined;
     if (persisted !== undefined) {
         youtubeTrailerCache.set(cacheKey, Promise.resolve(persisted));
         return persisted;
@@ -466,7 +514,7 @@ async function searchYoutubeTrailer(title, year) {
 
     const promise = (async () => {
         try {
-            const query = `${title} ${year || ''} official trailer`.trim();
+            const query = seasonNo != null ? `${title} Season ${seasonNo} official trailer` : `${title} ${year || ''} official trailer`.trim();
             const url = `https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoEmbeddable=true&maxResults=10&order=relevance&q=${encodeURIComponent(query)}&key=${YOUTUBE_API_KEY}`;
             const res = await fetchWithTimeout(url, {}, 6000);
             if (!res.ok) {
@@ -481,7 +529,8 @@ async function searchYoutubeTrailer(title, year) {
                 lastYoutubeTrailerError = `HTTP ${res.status}: ${errBody}`;
                 // Quota/rate-limit (429) hole "not found" hishebe short-TTL cache kore rakha
                 // hoy, jate ei session-e baar baar retry kore quota aro na noshto hoy।
-                if (res.status === 429 || res.status === 403) setPersistedTrailerKey(cacheKey, null);
+                // Error-er karone "nei" dhore rakha hoy na (localStorage ba memory-te) - parer bar abar chesta hobe
+                youtubeTrailerCache.delete(cacheKey);
                 return null;
             }
             const data = await res.json();
@@ -499,7 +548,7 @@ async function searchYoutubeTrailer(title, year) {
             const lowerTitle = title.toLowerCase();
             const titleWords = getSignificantTitleWords(title);
             const scored = items
-                .filter(it => it.id && it.id.videoId)
+                .filter(it => it.id && it.id.videoId && !getDeadYoutubeKeys().has(it.id.videoId))
                 .map(it => {
                     const vTitle = (it.snippet && it.snippet.title || '').toLowerCase();
                     const isTrailer = vTitle.includes('trailer');
@@ -517,9 +566,15 @@ async function searchYoutubeTrailer(title, year) {
                     if (vTitle.includes(lowerTitle)) score += 1;
                     if (vTitle.includes('official')) score += 1;
                     score += matchedWordsCount;
-                    return { videoId: it.id.videoId, publishedAt: it.snippet && it.snippet.publishedAt, score, isTrailer, isTeaser, hasNegative, titleMatches };
+                    // Season check: video-te onno season number thakle bad; ekhon-i season-er number thakle thik season-i hote hobe
+                    const mentions = [...vTitle.matchAll(/season\s*(\d+)/g), ...vTitle.matchAll(/\bs(\d{1,2})\b/g)].map(m => Number(m[1]));
+                    const seasonOk = seasonNo == null || (mentions.length
+                        ? mentions.every(n => n === seasonNo)
+                        : seasonNo === 1);
+                    return { videoId: it.id.videoId, publishedAt: it.snippet && it.snippet.publishedAt, score, isTrailer, isTeaser, hasNegative, titleMatches, seasonOk };
                 })
                 .filter(v => (v.isTrailer || v.isTeaser) && !v.hasNegative && v.titleMatches)
+                .filter(v => seasonNo == null || v.seasonOk)
                 .sort((a, b) => b.score - a.score || new Date(b.publishedAt || 0) - new Date(a.publishedAt || 0));
 
             const result = scored.length ? scored[0].videoId : null;
@@ -2156,7 +2211,24 @@ function handleTrailerThumbError(imgEl) {
 }
 function hideBrokenTrailerBox(imgEl) {
     const box = imgEl.closest('.trailer-box');
-    if (box) box.remove();
+    if (!box) return;
+    // Season dropdown thakle (series) pura box remove korle dropdown-o hariye jay, tai
+    // box-ta rekhe shudhu body-te "Coming Soon" dekhai - user onno season select korte parbe.
+    const seasonSelect = box.querySelector('.trailer-season-select');
+    const bodyEl = box.querySelector('#trailerBoxBody');
+    if (seasonSelect && bodyEl) {
+        // Thumbnail 404 mane video-ta nei - ID-ta dead hisebe mark kore, ekbar notun kore khujbo
+        markDeadYoutubeKey(imgEl.dataset.ytid || box.getAttribute('data-ytid'));
+        if (box.dataset.recovered !== '1') {
+            box.dataset.recovered = '1';
+            changeModalTrailerSeason(seasonSelect, true);
+            return;
+        }
+        bodyEl.innerHTML = buildTrailerComingSoonHTML(`Season ${seasonSelect.value} trailer will be added soon`);
+        box.setAttribute('data-ytid', '');
+        return;
+    }
+    box.remove();
 }
 
 function copyDownloadLink(linkId, btnElement) {
@@ -2591,11 +2663,15 @@ async function fetchFullTMDBDetailsUncached(movie) {
         } else if (mediaType === 'tv' && latestSeasonNumber != null) {
             trailerKey = await getLatestSeasonTrailerKey(matchId, latestSeasonNumber);
         }
-        if (!trailerKey) {
+        // Series-er jonno show-er overall trailer use kora hoy na - seta shobsomoy latest
+        // season-er (ekhono release hoy ni emon season-er) trailer hishebe purono season-er
+        // trailer hote pare. Tai series-e shudhu season-specific trailer dekhabe.
+        if (!trailerKey && mediaType !== 'tv') {
             trailerKey = pickTmdbTrailerKey(detailData);
         }
-        if (!trailerKey && movie.trailerEnabled !== false) {
+        if (!trailerKey && movie.trailerEnabled !== false && mediaType !== 'tv') {
             // (Trailer "Off" thakle YouTube search-o kora hoy na - quota bachano jonno)
+            // Series-er jonno search kora hoy na - search onno season-er trailer ene dey
             const searchTitle = latestSeasonNumber != null ? `${ytTitle} Season ${latestSeasonNumber}` : ytTitle;
             trailerKey = await searchYoutubeTrailer(searchTitle, year !== "N/A" ? year : null);
         }
@@ -3393,6 +3469,7 @@ async function openMovieModal(movie) {
     let trailerTvId = null;
     let trailerSeasonCount = getMaxManualSeasonNumber(movie) || null;
     let trailerSelectedSeason = null;
+    let trailerAvailableSeasons = null; // trailer-ache-emon season-gulo (null = shob season)
 
     let durationOrSeasonPill = movie.runtime || "N/A";
 
@@ -3562,11 +3639,12 @@ fastServersList.forEach((fs, fIdx) => {
         // Series-er khetre ekta Season dropdown dekhano hoy, jate user chaile onno
         // (age-r) season-er trailer-o dekhte pare - default-e latest season select kora thake.
         let trailerSeasonSelectorHTML = '';
-        if (isTV && trailerTvId && trailerSeasonCount && trailerSeasonCount > 1) {
+        const seasonList = trailerAvailableSeasons || (trailerSeasonCount ? Array.from({ length: trailerSeasonCount }, (_, i) => i + 1) : []);
+        if (isTV && trailerTvId && seasonList.length > 1) {
             let seasonOptionsHTML = '';
-            for (let s = 1; s <= trailerSeasonCount; s++) {
-                seasonOptionsHTML += `<option value="${s}" ${s === (trailerSelectedSeason || trailerSeasonCount) ? 'selected' : ''}>Season ${s}</option>`;
-            }
+            seasonList.forEach(s => {
+                seasonOptionsHTML += `<option value="${s}" ${s === trailerSelectedSeason ? 'selected' : ''}>Season ${s}</option>`;
+            });
             trailerSeasonSelectorHTML = `
             <div class="trailer-season-row">
                 <label for="trailerSeasonSelect">Trailer:</label>
@@ -3849,6 +3927,24 @@ fastServersList.forEach((fs, fIdx) => {
                 }
             }
             // -------------------------------------------------------
+        }
+
+        // Series-er jonno shudhu oi season-gulo dekhabe jader trailer ekhon paoya jay.
+        // Trailer release na hole oi season-er number dropdown-e ashbe na.
+        if (isTV && trailerTvId && trailerSeasonCount && trailerSeasonCount > 0) {
+            const infos = [];
+            for (let n = 1; n <= trailerSeasonCount; n++) {
+                infos.push(await resolveSeasonTrailerInfo(movie, trailerTvId, n));
+            }
+            if (currentModalMovie !== movie) return;
+            trailerAvailableSeasons = infos.map((info, i) => (info ? i + 1 : null)).filter(n => n != null);
+            const sel = trailerAvailableSeasons.includes(trailerSelectedSeason)
+                ? trailerSelectedSeason
+                : (trailerAvailableSeasons.length ? Math.max(...trailerAvailableSeasons) : null);
+            trailerSelectedSeason = sel;
+            const selInfo = sel ? infos[sel - 1] : null;
+            trailerKey = selInfo ? selInfo.key : null;
+            trailerThumbOverride = selInfo && selInfo.thumb ? selInfo.thumb : null;
         }
 
         // TMDB shofol hoile-o (upore) kono karone (latestSeasonNumber match na khawa,
@@ -4938,10 +5034,11 @@ document.addEventListener('DOMContentLoaded', initMassiveWatchSection);
 // thumbnail/play button-take update kore dey (already play hocche emon video thakle
 // seta-o notun thumbnail diye replace hoye jay - abar click korle notun season-er
 // trailer-i play hobe).
-async function changeModalTrailerSeason(selectEl) {
+async function changeModalTrailerSeason(selectEl, isRecovery = false) {
     const box = selectEl.closest('.trailer-box');
     const bodyEl = box ? box.querySelector('#trailerBoxBody') : null;
     if (!box || !bodyEl) return;
+    if (!isRecovery) box.dataset.recovered = '';
 
     const tvId = selectEl.getAttribute('data-tvid');
     const seasonNumber = parseInt(selectEl.value, 10);
@@ -4982,11 +5079,8 @@ async function changeModalTrailerSeason(selectEl) {
         // latest season-er). Onno season-e select korle show-level trailer dekhale Season 1/2
         // - Season 3-er trailer-i dekhay, tai sheta skip kora hoy.
         const latestOptionValue = Math.max(...[...selectEl.options].map(o => parseInt(o.value, 10)).filter(n => !Number.isNaN(n)));
-        if (!newKey && seasonNumber === latestOptionValue) newKey = await getShowLevelTrailerKey(tvId);
-        if (!newKey) {
-            const title = (currentModalMovie && currentModalMovie.title) || '';
-            if (title) newKey = await searchYoutubeTrailer(`${title} Season ${seasonNumber}`, null);
-        }
+        // Show-er overall trailer series-e use kora hoy na (seta purono season-er hote pare)
+        if (!newKey) newKey = await getSeasonTrailerKeyWithYoutube(currentModalMovie, tvId, seasonNumber);
 
         if (!newKey) {
             box.setAttribute('data-ytid', '');
