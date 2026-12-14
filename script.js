@@ -1,7 +1,7 @@
 const OMDB_API_KEY = "d246cca2"; 
 const TMDB_API_KEY = "ffa63099e82a2b25d082dcd0c040c8fb"; 
 const TMDB_BASE_URL = "https://api.themoviedb.org/3";
-const YOUTUBE_API_KEY = "AIzaSyDPOJwkO3l_5mCVm4iZw3qyrinryWckrG4";
+const YOUTUBE_API_KEY = "AIzaSyDXk5U--zWxq8lPFQNZHF1Jvlwt0U4c9sg";
 
 const tmdbDetailsCache = new Map();
 const omdbDetailsCache = new Map();
@@ -68,7 +68,7 @@ function pickTmdbTrailerKey(detailData) {
     return pickBestTrailerFromResults(results);
 }
 
-function pickBestTrailerFromResults(results) {
+function pickBestTrailerFromResults(results, anyFallback = false) {
     // English (ba language-tag nei) trailer age, onno language (jemon Hindi) pore
     const langRank = v => (!v.iso_639_1 || v.iso_639_1 === 'en') ? 0 : 1;
     const onYoutube = (results || []).filter(v => v && v.site === 'YouTube' && v.key)
@@ -83,7 +83,9 @@ function pickBestTrailerFromResults(results) {
     // Behind the Scenes/Bloopers ইত্যাদি onno kono video type fallback
     // hishebe o neya hobe na. Kono Trailer/Teaser na thakle null return
     // hobe (caller tokhon YouTube Search-e giye khujbe).
-    const pick = byType('Trailer') || byType('Teaser');
+    let pick = byType('Trailer') || byType('Teaser');
+    // anyFallback: Trailer/Teaser na thakle TMDB Videos section-er je video-ta paowa jay (Clip/Featurette ইত্যাদি)
+    if (!pick && anyFallback) pick = onYoutube[0];
     return pick ? pick.key : null;
 }
 
@@ -158,9 +160,9 @@ async function getLatestSeasonTrailerKey(tvId, seasonNumber) {
 // modal-load-er "pickTmdbTrailerKey(detailData)" step-er shathe consistent,
 // jate season switch korar shomoy-o ekই fallback chain mena hoy.
 const showTrailerCache = new Map();
-async function getShowLevelTrailerKey(tvId) {
+async function getShowLevelTrailerKey(tvId, anyFallback = false) {
     if (!TMDB_API_KEY || tvId == null) return null;
-    const cacheKey = `tv:${tvId}:show`;
+    const cacheKey = `tv:${tvId}:show${anyFallback ? ':any' : ''}`;
     if (showTrailerCache.has(cacheKey)) return showTrailerCache.get(cacheKey);
 
     const promise = (async () => {
@@ -168,7 +170,7 @@ async function getShowLevelTrailerKey(tvId) {
             const res = await fetchWithTimeout(`${TMDB_BASE_URL}/tv/${tvId}/videos?api_key=${TMDB_API_KEY}&${TMDB_VIDEO_LANG_PARAM}`, {}, 6000);
             if (!res.ok) return null;
             const data = await res.json();
-            return pickBestTrailerFromResults(data.results);
+            return pickBestTrailerFromResults(data.results, anyFallback);
         } catch (e) {
             console.error('TMDB show-level videos error:', e);
             return null;
@@ -230,17 +232,22 @@ function buildTrailerComingSoonHTML(subText) {
 // trailer link/thumbnail deya thakle (movie.seasonTrailers), seta returns kore.
 // Na thakle null - tokhon caller auto (TMDB/YouTube) trailer khujbe.
 // Ekta season-er trailer ache kina: admin manual (link/thumb) age, na hole TMDB season video.
-async function resolveSeasonTrailerInfo(movie, tvId, seasonNumber) {
+async function resolveSeasonTrailerInfo(movie, tvId, seasonNumber, isLatest = false) {
     const manual = getManualSeasonTrailer(movie, seasonNumber);
     if (manual && (manual.key || manual.thumb)) return { key: manual.key, thumb: manual.thumb };
-    const key = await getSeasonTrailerKeyWithYoutube(movie, tvId, seasonNumber);
+    const key = await getSeasonTrailerKeyWithYoutube(movie, tvId, seasonNumber, isLatest);
     return key ? { key, thumb: null } : null;
 }
 
 // Prothome TMDB season video, na paile YouTube-e oi season-er-i trailer khoja (season filter shoho)
-async function getSeasonTrailerKeyWithYoutube(movie, tvId, seasonNumber) {
+async function getSeasonTrailerKeyWithYoutube(movie, tvId, seasonNumber, isLatest = false) {
     const key = await getLatestSeasonTrailerKey(tvId, seasonNumber);
     if (key && !getDeadYoutubeKeys().has(key)) return key;
+    // Latest season-er jonno: TMDB show-level Trailer/Teaser, na thakle Videos section-er je video
+    if (isLatest) {
+        const showKey = await getShowLevelTrailerKey(tvId, true);
+        if (showKey && !getDeadYoutubeKeys().has(showKey)) return showKey;
+    }
     const title = (movie && movie.title) || '';
     if (!title) return null;
     return searchYoutubeTrailer(title, null, seasonNumber);
@@ -515,7 +522,7 @@ async function searchYoutubeTrailer(title, year, seasonNo = null) {
     const promise = (async () => {
         try {
             const query = seasonNo != null ? `${title} Season ${seasonNo} official trailer` : `${title} ${year || ''} official trailer`.trim();
-            const url = `https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoEmbeddable=true&maxResults=10&order=relevance&q=${encodeURIComponent(query)}&key=${YOUTUBE_API_KEY}`;
+            const url = `https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoEmbeddable=true&maxResults=25&order=relevance&q=${encodeURIComponent(query)}&key=${YOUTUBE_API_KEY}`;
             const res = await fetchWithTimeout(url, {}, 6000);
             if (!res.ok) {
                 // Failure-r asol karon (403 referrer block, quotaExceeded, keyInvalid, ইত্যাদি)
@@ -3934,7 +3941,7 @@ fastServersList.forEach((fs, fIdx) => {
         if (isTV && trailerTvId && trailerSeasonCount && trailerSeasonCount > 0) {
             const infos = [];
             for (let n = 1; n <= trailerSeasonCount; n++) {
-                infos.push(await resolveSeasonTrailerInfo(movie, trailerTvId, n));
+                infos.push(await resolveSeasonTrailerInfo(movie, trailerTvId, n, n === trailerSeasonCount));
             }
             if (currentModalMovie !== movie) return;
             trailerAvailableSeasons = infos.map((info, i) => (info ? i + 1 : null)).filter(n => n != null);
@@ -5080,7 +5087,8 @@ async function changeModalTrailerSeason(selectEl, isRecovery = false) {
         // - Season 3-er trailer-i dekhay, tai sheta skip kora hoy.
         const latestOptionValue = Math.max(...[...selectEl.options].map(o => parseInt(o.value, 10)).filter(n => !Number.isNaN(n)));
         // Show-er overall trailer series-e use kora hoy na (seta purono season-er hote pare)
-        if (!newKey) newKey = await getSeasonTrailerKeyWithYoutube(currentModalMovie, tvId, seasonNumber);
+        const maxOption = Math.max(...[...selectEl.options].map(o => parseInt(o.value, 10)).filter(n => !Number.isNaN(n)));
+        if (!newKey) newKey = await getSeasonTrailerKeyWithYoutube(currentModalMovie, tvId, seasonNumber, seasonNumber === maxOption);
 
         if (!newKey) {
             box.setAttribute('data-ytid', '');
