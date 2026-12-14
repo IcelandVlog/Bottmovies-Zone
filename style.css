@@ -6465,7 +6465,9 @@ html.light-mode .season-added-badge { color: #3f7d12; }
 
 /* Poster card tag: "UPLOADING" (coming soon season ache) - Ongoing tag-er moto, shudhu rong alada (amber) */
 .uploading-card-tag {
-    position: absolute; right: 8px; bottom: 8px; z-index: 3;
+    position: absolute; left: 8px; right: 8px; bottom: 8px; z-index: 3;
+    display: block; text-align: center;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     padding: 3px 9px; border-radius: 999px;
     font-size: 10px; font-weight: 800; letter-spacing: .6px; text-transform: uppercase;
     color: #fde68a; background: rgba(10, 12, 18, 0.78);
