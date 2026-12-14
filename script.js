@@ -56,7 +56,10 @@ function pickTmdbTrailerKey(detailData) {
 }
 
 function pickBestTrailerFromResults(results) {
-    const onYoutube = (results || []).filter(v => v && v.site === 'YouTube' && v.key);
+    // English (ba language-tag nei) trailer age, onno language (jemon Hindi) pore
+    const langRank = v => (!v.iso_639_1 || v.iso_639_1 === 'en') ? 0 : 1;
+    const onYoutube = (results || []).filter(v => v && v.site === 'YouTube' && v.key)
+        .sort((a, b) => langRank(a) - langRank(b));
     if (!onYoutube.length) return null;
 
     const byType = (type) =>
@@ -76,6 +79,29 @@ function pickBestTrailerFromResults(results) {
 // baarle) automatic-i shei notun season-er trailer dekhabe, karon cache key-tei
 // season number dhora thake (nichey dekho).
 const seasonTrailerCache = new Map();
+// Default English video-te trailer na paoya gele TMDB-r onno language-er (jemon Hindi)
+// season video list theke trailer khoja hoy. Ekta-i language-e ekta request kore, sob
+// parallel-e chole, preference order-e prothom trailer-ta neya hoy.
+const TMDB_TRAILER_LANGUAGES = ['hi-IN', 'bn-IN', 'ta-IN', 'te-IN', 'ml-IN', 'kn-IN', 'mr-IN', 'pa-IN', 'ur-PK', 'ja-JP', 'ko-KR', 'zh-CN', 'fr-FR', 'es-ES', 'de-DE', 'it-IT', 'pt-BR', 'ru-RU'];
+async function getSeasonTrailerByLanguageFallback(tvId, seasonNumber) {
+    const tryLang = async (lang) => {
+        try {
+            const code = lang.split('-')[0];
+            const res = await fetchWithTimeout(`${TMDB_BASE_URL}/tv/${tvId}/season/${seasonNumber}/videos?api_key=${TMDB_API_KEY}&language=${lang}&include_video_language=${code},null`, {}, 6000);
+            if (!res.ok) return null;
+            const data = await res.json();
+            return pickBestTrailerFromResults(data.results);
+        } catch (e) {
+            return null;
+        }
+    };
+    const keys = await Promise.all(TMDB_TRAILER_LANGUAGES.map(tryLang));
+    return keys.find(k => k) || null;
+}
+// TMDB videos endpoint default-e shudhu en-US language-tag-er video dey. Onek season-er
+// trailer language-tag chara (null) ba onno language-e thake, tai ei filter diye
+// en + null dui-i ana hoy - na hole season 2/3/4-er trailer "Coming Soon" dekhay.
+const TMDB_VIDEO_LANG_PARAM = 'include_video_language=en,hi,bn,ta,te,ml,kn,mr,pa,ur,ja,ko,zh,fr,es,de,it,pt,ru,null';
 async function getLatestSeasonTrailerKey(tvId, seasonNumber) {
     if (!TMDB_API_KEY || tvId == null || seasonNumber == null) return null;
     const cacheKey = `tv:${tvId}:s${seasonNumber}`;
@@ -83,14 +109,17 @@ async function getLatestSeasonTrailerKey(tvId, seasonNumber) {
 
     const promise = (async () => {
         try {
-            const res = await fetchWithTimeout(`${TMDB_BASE_URL}/tv/${tvId}/season/${seasonNumber}/videos?api_key=${TMDB_API_KEY}`, {}, 6000);
-            if (!res.ok) return null;
-            const data = await res.json();
-            return pickBestTrailerFromResults(data.results);
+            const res = await fetchWithTimeout(`${TMDB_BASE_URL}/tv/${tvId}/season/${seasonNumber}/videos?api_key=${TMDB_API_KEY}&${TMDB_VIDEO_LANG_PARAM}`, {}, 6000);
+            if (res.ok) {
+                const data = await res.json();
+                const key = pickBestTrailerFromResults(data.results);
+                if (key) return key;
+            }
         } catch (e) {
             console.error('TMDB season videos error:', e);
-            return null;
         }
+        // English-e na paoya gele onno language-e TMDB theke khoja
+        return getSeasonTrailerByLanguageFallback(tvId, seasonNumber);
     })();
 
     seasonTrailerCache.set(cacheKey, promise);
@@ -110,7 +139,7 @@ async function getShowLevelTrailerKey(tvId) {
 
     const promise = (async () => {
         try {
-            const res = await fetchWithTimeout(`${TMDB_BASE_URL}/tv/${tvId}/videos?api_key=${TMDB_API_KEY}`, {}, 6000);
+            const res = await fetchWithTimeout(`${TMDB_BASE_URL}/tv/${tvId}/videos?api_key=${TMDB_API_KEY}&${TMDB_VIDEO_LANG_PARAM}`, {}, 6000);
             if (!res.ok) return null;
             const data = await res.json();
             return pickBestTrailerFromResults(data.results);
@@ -2476,7 +2505,7 @@ async function fetchFullTMDBDetailsUncached(movie) {
         const matchId = resolved.matchId;
         const mediaType = resolved.mediaType;
         const cleanImdbId = extractImdbId(movie.imdbId);
-        const detailRes = await fetchWithTimeout(`${TMDB_BASE_URL}/${mediaType}/${matchId}?api_key=${TMDB_API_KEY}&append_to_response=credits,external_ids,release_dates,content_ratings,videos`, {}, 6000);
+        const detailRes = await fetchWithTimeout(`${TMDB_BASE_URL}/${mediaType}/${matchId}?api_key=${TMDB_API_KEY}&append_to_response=credits,external_ids,release_dates,content_ratings,videos&${TMDB_VIDEO_LANG_PARAM}`, {}, 6000);
         if (!detailRes.ok) return null;
         const detailData = await detailRes.json();
 
@@ -4801,7 +4830,7 @@ function openUpcomingTrailer(box) {
         let key = null;
         try {
             if (tmdbId && TMDB_API_KEY) {
-                const res = await fetchWithTimeout(`${TMDB_BASE_URL}/${type}/${tmdbId}/videos?api_key=${TMDB_API_KEY}`, {}, 6000);
+                const res = await fetchWithTimeout(`${TMDB_BASE_URL}/${type}/${tmdbId}/videos?api_key=${TMDB_API_KEY}&${TMDB_VIDEO_LANG_PARAM}`, {}, 6000);
                 if (res.ok) {
                     const data = await res.json();
                     key = pickBestTrailerFromResults(data.results || []);
@@ -4949,7 +4978,11 @@ async function changeModalTrailerSeason(selectEl) {
         // overall TMDB trailer, (2) YouTube search (title + season number
         // diye) - initial modal-load-e je 3-tier fallback hoy, ekhane
         // season switch korar shomoy-o thik shei-i consistency rakha hocche.
-        if (!newKey) newKey = await getShowLevelTrailerKey(tvId);
+        // Show-level trailer shudhu latest season-er jonno (overall show trailer shadharonoto
+        // latest season-er). Onno season-e select korle show-level trailer dekhale Season 1/2
+        // - Season 3-er trailer-i dekhay, tai sheta skip kora hoy.
+        const latestOptionValue = Math.max(...[...selectEl.options].map(o => parseInt(o.value, 10)).filter(n => !Number.isNaN(n)));
+        if (!newKey && seasonNumber === latestOptionValue) newKey = await getShowLevelTrailerKey(tvId);
         if (!newKey) {
             const title = (currentModalMovie && currentModalMovie.title) || '';
             if (title) newKey = await searchYoutubeTrailer(`${title} Season ${seasonNumber}`, null);
