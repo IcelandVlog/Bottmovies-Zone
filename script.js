@@ -214,7 +214,27 @@ function getLatestRealSeasonNumber(detailData) {
 // age plain "No trailer found..." text dekhano hoto - ekhon eta-r bodole
 // clock-icon soho ekta "Coming Soon" designed empty-state dekhano hoy, jate
 // khali text-er bodole visually clear thake je trailer-ta pore add hobe.
-function buildTrailerComingSoonHTML(subText) {
+// Season-er YouTube search query: Season 1 hole "Title official trailer", onno season hole "Title Season N official trailer"
+function buildSeasonTrailerSearchQuery(title, seasonNo) {
+    const t = stripYearSuffix(title || '') || '';
+    if (!t) return '';
+    return Number(seasonNo) === 1 ? `${t} official trailer` : `${t} Season ${seasonNo} official trailer`;
+}
+
+// searchQuery thakle "Coming Soon" panel-er bodole shudhu "Watch Trailer" button dekhay (click korle YouTube search khole)
+function buildTrailerSearchButtonHTML(subText, searchQuery) {
+    const url = `https://www.youtube.com/results?search_query=${encodeURIComponent(searchQuery)}`;
+    return `
+    <div class="trailer-empty-msg trailer-search-msg">
+        <div class="trailer-empty-sub">${escapeAttr(subText || 'Trailer not added yet')}</div>
+        <a class="trailer-search-btn" href="${escapeAttr(url)}" target="_blank" rel="noopener noreferrer">
+            <span class="trailer-search-icon">&#9654;</span> Watch Trailer
+        </a>
+    </div>`;
+}
+
+function buildTrailerComingSoonHTML(subText, searchQuery = '') {
+    if (searchQuery) return buildTrailerSearchButtonHTML(subText, searchQuery);
     return `
     <div class="trailer-empty-msg">
         <div class="trailer-empty-icon">
@@ -521,7 +541,11 @@ async function searchYoutubeTrailer(title, year, seasonNo = null) {
 
     const promise = (async () => {
         try {
-            const query = seasonNo != null ? `${title} Season ${seasonNo} official trailer` : `${title} ${year || ''} official trailer`.trim();
+            // Season 1 trailer prayshoi "Title | Official Trailer | Netflix" format-e thake (Season lekha thake na),
+            // tai Season 1-er jonno "Season 1" chharai search kora hoy
+            const query = seasonNo === 1 ? `${title} official trailer`
+                : seasonNo != null ? `${title} Season ${seasonNo} official trailer`
+                : `${title} ${year || ''} official trailer`.trim();
             const url = `https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoEmbeddable=true&maxResults=25&order=relevance&q=${encodeURIComponent(query)}&key=${YOUTUBE_API_KEY}`;
             const res = await fetchWithTimeout(url, {}, 6000);
             if (!res.ok) {
@@ -2231,7 +2255,7 @@ function hideBrokenTrailerBox(imgEl) {
             changeModalTrailerSeason(seasonSelect, true);
             return;
         }
-        bodyEl.innerHTML = buildTrailerComingSoonHTML(`Season ${seasonSelect.value} trailer will be added soon`);
+        bodyEl.innerHTML = buildTrailerComingSoonHTML(`Season ${seasonSelect.value} trailer not added yet`, buildSeasonTrailerSearchQuery(currentModalMovie && currentModalMovie.title, seasonSelect.value));
         box.setAttribute('data-ytid', '');
         return;
     }
@@ -3669,7 +3693,7 @@ fastServersList.forEach((fs, fIdx) => {
                 <button type="button" class="trailer-play-btn" aria-label="Play trailer">▶</button>
             </div>
             <div class="trailer-label">Watch Trailer</div>
-        ` : (trailerSeasonSelectorHTML ? buildTrailerComingSoonHTML('Trailer for this season will be added soon') : '');
+        ` : (trailerSeasonSelectorHTML ? buildTrailerComingSoonHTML('Trailer not added yet', buildSeasonTrailerSearchQuery(movie.title, trailerSelectedSeason || 1)) : '');
 
         // Admin panel theke Trailer "Off" kora thakle (movie.trailerEnabled === false)
         // Trailer box-i dekhano hobe na (auto/manual kono trailer-i na). Column-er
@@ -3941,17 +3965,15 @@ fastServersList.forEach((fs, fIdx) => {
         // Series-er jonno shudhu oi season-gulo dekhabe jader trailer ekhon paoya jay.
         // Trailer release na hole oi season-er number dropdown-e ashbe na.
         if (isTV && trailerTvId && trailerSeasonCount && trailerSeasonCount > 0) {
-            const infos = [];
-            for (let n = 1; n <= trailerSeasonCount; n++) {
-                infos.push(await resolveSeasonTrailerInfo(movie, trailerTvId, n, n === trailerSeasonCount));
-            }
-            if (currentModalMovie !== movie) return;
-            trailerAvailableSeasons = infos.map((info, i) => (info ? i + 1 : null)).filter(n => n != null);
+            // Released season-gulo dropdown-e thakbe (season-er trailer na thakleo). YouTube search
+            // shudhu selected season-er jonno hobe - sob season-er jonno ekshathe search korle quota sesh hoy.
+            trailerAvailableSeasons = Array.from({ length: trailerSeasonCount }, (_, i) => i + 1);
             const sel = trailerAvailableSeasons.includes(trailerSelectedSeason)
                 ? trailerSelectedSeason
-                : (trailerAvailableSeasons.length ? Math.max(...trailerAvailableSeasons) : null);
+                : Math.max(...trailerAvailableSeasons);
             trailerSelectedSeason = sel;
-            const selInfo = sel ? infos[sel - 1] : null;
+            const selInfo = await resolveSeasonTrailerInfo(movie, trailerTvId, sel, sel === trailerSeasonCount);
+            if (currentModalMovie !== movie) return;
             trailerKey = selInfo ? selInfo.key : null;
             trailerThumbOverride = selInfo && selInfo.thumb ? selInfo.thumb : null;
         }
@@ -5094,7 +5116,7 @@ async function changeModalTrailerSeason(selectEl, isRecovery = false) {
 
         if (!newKey) {
             box.setAttribute('data-ytid', '');
-            bodyEl.innerHTML = buildTrailerComingSoonHTML(`Season ${seasonNumber} trailer will be added soon`);
+            bodyEl.innerHTML = buildTrailerComingSoonHTML(`Season ${seasonNumber} trailer not added yet`, buildSeasonTrailerSearchQuery(currentModalMovie && currentModalMovie.title, seasonNumber));
             return;
         }
         // Admin YouTube link na diyeও shudhu Thumbnail-i deya thakle (manualSeasonTrailer.thumb) -
