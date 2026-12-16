@@ -3429,11 +3429,13 @@ async function openMovieModal(movie) {
     document.body.classList.add('modal-open');
     setMovieModalUrlParam(movie); // URL-e ?movie=<id> - refresh dile-o ei details page-i thakbe
 
+    // Series hole "series", na hole "movie" dekhabe
+    const loadingKind = (movie.tmdbType === 'tv' || movie.type === 'tv' || /series/i.test(movie.category || '')) ? 'series' : 'movie';
     modalBox.innerHTML = `
         <span class="modal-close-btn" onclick="closeMovieModal()">✖</span>
         <div style="text-align: center; padding: 24px 20px; color: #fff;">
             <h2 style="font-size: 20px; margin-bottom: 8px;">🔄 Fetching Data...</h2>
-            <p style="color: #aaa; margin: 0;">Please wait while we load the movie details.</p>
+            <p style="color: #aaa; margin: 0;">Please wait while we load the ${loadingKind} details.</p>
         </div>
     `;
 
