@@ -2391,13 +2391,16 @@ async function resolveTmdbMatch(movie) {
     // Title-e year thakle (jemon "Dracula (2020)") stored TMDB id-er release year oi year-er sathe na mile
     // oi TMDB data use kora hobe na - tokhon title-er year-i thakbe, ar title diye year-matched search hobe
     const titleYearHint = (String(movie.searchName || movie.title || '').match(/\(\s*((?:19|20)\d{2})(?:\s*[-–]\s*\d{2,4})?\s*\)/) || [])[1] || null;
-    if (matchId && titleYearHint) {
+    // Admin-er deya movie.year-o year hisebe byabohar hoy (title-e year na thakleo). Ekhane ±1 bochor chhara-chhari dhore.
+    const adminYear = (String(movie.year || '').match(/\b(19|20)\d{2}\b/) || [])[0] || null;
+    if (matchId && (titleYearHint || adminYear)) {
         try {
             const chkRes = await fetchWithTimeout(`${TMDB_BASE_URL}/${mediaType}/${matchId}?api_key=${TMDB_API_KEY}`, {}, 6000);
             if (chkRes.ok) {
                 const chk = await chkRes.json();
                 const realYear = String(chk.release_date || chk.first_air_date || '').slice(0, 4);
-                if (realYear && realYear !== titleYearHint) matchId = null;
+                if (realYear && titleYearHint && realYear !== titleYearHint) matchId = null;
+                if (realYear && !titleYearHint && adminYear && Math.abs(Number(realYear) - Number(adminYear)) > 1) matchId = null;
             }
         } catch (e) { /* check fail hole stored id-i thakbe */ }
     }
@@ -2413,7 +2416,7 @@ async function resolveTmdbMatch(movie) {
         // niye newa hoto - seta prai shomoyi onno kono ontirikto movie/show
         // hoye jeto, karon kono year/popularity check-i chilo na).
         const yearHintMatch = rawTitle.match(/\((\d{4})(?:[\-–](\d{2,4}))?\)/);
-        const yearHint = yearHintMatch ? yearHintMatch[1] : null;
+        const yearHint = yearHintMatch ? yearHintMatch[1] : (String(movie.year || '').match(/\b(19|20)\d{2}\b/) || [])[0] || null;
         // Year-ta search query theke bad, kintu yearHint diye niche filter kora hobe
         const cleanQuery = cleanSearchQuery(rawTitle).replace(/\s*\b(?:19|20)\d{2}\b\s*$/, '').trim();
         const searchRes = await fetchWithTimeout(`${TMDB_BASE_URL}/search/multi?api_key=${TMDB_API_KEY}&query=${encodeURIComponent(cleanQuery)}`, {}, 6000);
@@ -3717,7 +3720,7 @@ fastServersList.forEach((fs, fIdx) => {
         // byabohar hoy, jate age-theke shet-up kora movie/series-o bhenge na
         // jay. Custom link (season-wise ba legacy, jekono-ta) shobar age
         // priority pabe. Na thakle, admin panel-e Watch Button "On" kora
-        // thakle (movie.watchEnabled), TMDB-r ID diye embed.filmu.in-er URL
+        // thakle (movie.watchEnabled), TMDB-r ID diye vidly.pro-er URL
         // auto-generate hoy - eta trailer/poster/original title-er moto-i TMDB
         // theke auto-search kore paoa (resolvedTmdbId, title/IMDb ID diye khoja
         // hoy) - admin-ke TMDB ID field-e hate kore ID boshate hoy na (dile seta-o
@@ -3729,15 +3732,15 @@ fastServersList.forEach((fs, fIdx) => {
         const manualWatchFallback = isTV ? resolveManualSeasonWatchLinkFallback(movie, isTV, null) : null;
         const legacyWatchLink = (movie.watchLink && String(movie.watchLink).trim()) || null;
         const customWatchLink = (manualWatchFallback && manualWatchFallback.link) || legacyWatchLink;
-        // Series (TV)-er khetre filmu.in-er embed URL-e season/episode-o dorkar hoy
+        // Series (TV)-er khetre vidly.pro-er embed URL-e season/episode-o dorkar hoy
         // (jemon: "tv/{tmdbId}/1/1"), shudhu "tv/{tmdbId}" dile embed kaj kore na.
         // Ei auto-embed URL-ta shudhu tokhon-i lage jokhon admin kono manual link
         // (season-wise ba legacy) deyni - tai eta shobshomoy Season 1, Episode 1
         // use kore (movie-r khetre age-r moto-i thake).
         const autoWatchLink = (!customWatchLink && movie.watchEnabled && resolvedTmdbId)
             ? (isTV
-                ? `https://embed.filmu.in/tv/${encodeURIComponent(resolvedTmdbId)}/1/1`
-                : `https://embed.filmu.in/movie/${encodeURIComponent(resolvedTmdbId)}`)
+                ? `https://vidly.pro/tv/${encodeURIComponent(resolvedTmdbId)}/1/1`
+                : `https://vidly.pro/movie/${encodeURIComponent(resolvedTmdbId)}`)
             : null;
         const effectiveWatchLink = customWatchLink || autoWatchLink;
 
@@ -4464,7 +4467,7 @@ async function verifyAndRenderWatchBox(movie, link, title, poster, tmdbInfo) {
 }
 
 // Watch button-e (Online Watch modal box ba homepage-er "500K+" search
-// player, sob jaygay-i) ▶ play-e click korle - embed.filmu.in/third-party
+// player, sob jaygay-i) ▶ play-e click korle - vidly.pro/third-party
 // video source-e majhe-modhye pop-up/redirect ads dekhate pare, tai video
 // load howar shathe shathe screen-er upore ekta choto (auto-dismiss hoye
 // jay) reminder toast dekhano hoy, jate user AdBlocker use korar bepare
@@ -4474,7 +4477,7 @@ function showAdblockNotice() {
 }
 
 // ==================== Watch server switcher (Server 01 / Server 02) ====================
-// Server 01 = ager embed (embed.filmu.in ba admin-er deya custom link) - ager moto-i.
+// Server 01 = ager embed (vidly.pro ba admin-er deya custom link) - ager moto-i.
 // Server 02 = nxsha.space embed:
 //   Movie  -> https://nxsha.space/embed/movie/{tmdbId}
 //   Series -> https://nxsha.space/embed/tv/{tmdbId}/{season}/{episode}
@@ -4566,8 +4569,8 @@ function switchWatchServer(btnEl) {
 
 // "Watch Now" box-e click korle - thik trailer-er moto-i - thumbnail-er jaygay
 // ekta embedded video iframe show kore dey. Admin panel-e "Watch Button" On kore
-// TMDB ID diye rakhle eta embed.filmu.in-er "movie/{tmdbId}" URL diye iframe
-// generate kore (jemon: <iframe src="https://embed.filmu.in/movie/1726" ...>),
+// TMDB ID diye rakhle eta vidly.pro-er "movie/{tmdbId}" URL diye iframe
+// generate kore (jemon: <iframe src="https://vidly.pro/movie/1726" ...>),
 // r Custom Watch Link deya thakle (YouTube link hole) shei link auto video ID
 // ber kore youtube-nocookie embed banay, na hole shei link-i shorashori iframe-e
 // boshay.
@@ -4587,9 +4590,9 @@ function playModalWatch(el) {
     const embedUrl = getWatchServerUrl(box, activeServer);
     const serverBarHTML = buildWatchServerBarHTML(box, activeServer);
 
-    // Note: referrerpolicy + credentialless attribute-dui-ta filmu.in-er official
+    // Note: referrerpolicy + credentialless attribute-dui-ta vidly.pro-er official
     // embed snippet-e thake na, kintu ei site-e COOP/COEP header active thaka-r
-    // karone segula chara third-party iframe (filmu.in/YouTube shobar jonno-i)
+    // karone segula chara third-party iframe (vidly.pro/YouTube shobar jonno-i)
     // browser default-e block kore dite pare - tai trailer iframe-er moto ekhaneo
     // rakha hoyeche, jate embed shob browser-e reliably load hoy.
     // Close button ekhon video-r (iframe-er) BAIRE, upore alada ekta slim bar-e
@@ -4693,7 +4696,7 @@ function changeModalWatchEpisode(selectEl) {
 // section ====================
 // Admin panel-e database-e add kora na thakleও - je kono movie/TV series
 // nam diye search korle, TMDB theke shei content-er ID ber kore, "Online
-// Watch"-e byabohar hoya shei ekই embed.filmu.in iframe pattern use kore
+// Watch"-e byabohar hoya shei ekই vidly.pro iframe pattern use kore
 // shathe shathe watch kora jay. Eta ekTA shudhu-i "kono nirdishto movie-r
 // object" na thaka obosthay-o kaj kore, tai movie-grid/admin database-er
 // baire, homepage-e nijer alada, shwotontro (self-contained) code.
@@ -4845,12 +4848,12 @@ async function renderMassiveWatchPlayer(tmdbId, mediaType, title, poster, releas
     if (!playerEl) return;
     const requestId = ++massiveWatchRequestId;
 
-    // "Online Watch"-e byabohar hoya shei ekই embed.filmu.in URL pattern -
+    // "Online Watch"-e byabohar hoya shei ekই vidly.pro URL pattern -
     // movie hole "movie/{tmdbId}", series hole "tv/{tmdbId}/1/1" (Season 1,
     // Episode 1 default - shei ekই limitation "Online Watch"-erও ache).
     const link = mediaType === 'tv'
-        ? `https://embed.filmu.in/tv/${encodeURIComponent(tmdbId)}/1/1`
-        : `https://embed.filmu.in/movie/${encodeURIComponent(tmdbId)}`;
+        ? `https://vidly.pro/tv/${encodeURIComponent(tmdbId)}/1/1`
+        : `https://vidly.pro/movie/${encodeURIComponent(tmdbId)}`;
 
     playerEl.innerHTML = `
         <div class="season-box-item watch-box massive-watch-box" data-link="${escapeAttr(link)}" data-poster="${escapeAttr(poster)}" data-title="${escapeAttr(title)}">
