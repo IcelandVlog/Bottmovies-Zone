@@ -2988,26 +2988,44 @@ async function loadPageSections(force) {
     return pageSectionsLoading;
 }
 
+// Page section-er poster-o normal grid-er moto: IMDb/TMDB rating badge, favorite button,
+// status tag, ongoing check - shob ekhane-o thakbe
 function buildSectionTile(m) {
     const card = document.createElement('div');
     card.className = 'movie-card page-section-item';
+    card.dataset.movieId = m.id;
     const title = stripYearSuffix(m.title) || 'Untitled';
     const poster = upgradePosterQuality(m.poster) || POSTER_PLACEHOLDER_LOADING;
     const yearLabel = getCardYearLabel(m);
     const yearHTML = yearLabel ? ` <span class="movie-card-year">(${escapeHtml(String(yearLabel))})</span>` : '';
-    card.innerHTML = `<div class="poster-wrapper"><img src="${escapeAttr(poster)}" alt="${escapeAttr(title)}" referrerpolicy="no-referrer"></div><div class="movie-details"><p class="movie-title">${escapeHtml(title)}${yearHTML}</p></div>`;
+    const isFav = isMovieFavorited(m.id);
+    card.innerHTML = `
+        <div class="poster-wrapper">
+            <div class="poster-rating-badge"><span>★</span> N/A</div>
+            <button type="button" class="card-fav-btn${isFav ? ' active' : ''}" title="${isFav ? 'Remove from Favorites' : 'Add to Favorites'}">${isFav ? '❤️' : '🤍'}</button>
+            ${buildStatusTagHTML(m)}
+            <img src="${escapeAttr(poster)}" alt="${escapeAttr(title)}" referrerpolicy="no-referrer" decoding="async">
+        </div>
+        <div class="movie-details"><p class="movie-title">${escapeHtml(title)}${yearHTML}</p></div>`;
+
     card.addEventListener('click', () => openMovieModal(m));
-    if (!m.poster) {
-        // Same poster fallback the normal grid uses: TMDB, then OMDb
-        const img = card.querySelector('img');
-        Promise.all([
-            getFullTMDBDetails(m).catch(() => null),
-            getOMDbDetails(m).catch(() => null)
-        ]).then(([tmdb, omdb]) => {
-            const resolved = (tmdb && tmdb.poster) || (omdb && omdb.poster) || null;
-            if (resolved && img.isConnected) img.src = upgradePosterQuality(resolved);
-        });
-    }
+    const favBtn = card.querySelector('.card-fav-btn');
+    favBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        toggleFavoriteMovie(m, favBtn);
+    });
+
+    const img = card.querySelector('img');
+    const ratingEl = card.querySelector('.poster-rating-badge');
+    Promise.all([
+        getFullTMDBDetails(m).catch(() => null),
+        getOMDbDetails(m).catch(() => null)
+    ]).then(([tmdb, omdb]) => {
+        const resolvedPoster = m.poster || (tmdb && tmdb.poster) || (omdb && omdb.poster) || null;
+        if (!m.poster && resolvedPoster && img.isConnected) img.src = upgradePosterQuality(resolvedPoster);
+        const finalRating = getSmartRating(tmdb, omdb);
+        if (finalRating !== 'N/A') ratingEl.innerHTML = `<span>★</span> ${finalRating}`;
+    });
     return card;
 }
 
@@ -3069,6 +3087,8 @@ function renderPageSections() {
 
             box.appendChild(wrap);
         });
+    // Ongoing check section-er card-gulo-o
+    scheduleCardOngoingCheck();
 }
 
 // ---- Admin: Page Sections tab ----
@@ -4886,12 +4906,12 @@ async function renderMassiveWatchPlayer(tmdbId, mediaType, title, poster, releas
             </div>
             <div class="season-download-body open">
                 ${isUnreleasedDate(releaseDate) ? `
-                <div class="trailer-thumb-wrap upcoming-thumb" onclick="playMassiveWatch(this)" role="button" tabindex="0" aria-label="Watch trailer">
+                <div class="trailer-thumb-wrap upcoming-thumb" style="cursor:default;" aria-label="Coming soon">
                     <img class="trailer-thumb-img" src="${poster}" alt="${escapeAttr(title)} Trailer" loading="lazy" onerror="handlePosterImgError(this)">
                     <div class="upcoming-info">
                         <span class="upcoming-badge">Coming Soon</span>
                         <div class="upcoming-date">Release: ${escapeHtml(formatReleaseDateLabel(releaseDate))}</div>
-                        <div class="upcoming-trailer-label">▶ Trailer</div>
+                        <div class="upcoming-trailer-label" style="display:none;">▶ Trailer</div>
                     </div>
                 </div>` : `
                 <div class="trailer-thumb-wrap" onclick="playMassiveWatch(this)">
@@ -4901,6 +4921,31 @@ async function renderMassiveWatchPlayer(tmdbId, mediaType, title, poster, releas
             </div>
         </div>
     `;
+    if (isUnreleasedDate(releaseDate)) revealUpcomingTrailerIfAvailable(playerEl);
+}
+
+// Coming Soon content-er trailer release hole-i "▶ Trailer" button dekhabe.
+// Shudhu TMDB-r videos check kora hoy (YouTube search-er quota kharoch hoy na).
+async function revealUpcomingTrailerIfAvailable(rootEl) {
+    const box = rootEl && rootEl.querySelector('.massive-watch-box');
+    const thumb = rootEl && rootEl.querySelector('.upcoming-thumb');
+    if (!box || !thumb || !TMDB_API_KEY) return;
+    const tmdbId = box.getAttribute('data-tmdb-id') || '';
+    if (!tmdbId) return;
+    const type = box.getAttribute('data-tmdb-type') === 'tv' ? 'tv' : 'movie';
+    let key = null;
+    try {
+        const res = await fetchWithTimeout(`${TMDB_BASE_URL}/${type}/${tmdbId}/videos?api_key=${TMDB_API_KEY}&${TMDB_VIDEO_LANG_PARAM}`, {}, 6000);
+        if (res.ok) {
+            const data = await res.json();
+            key = pickBestTrailerFromResults(data.results || []);
+        }
+    } catch (e) { key = null; }
+    if (!key || !thumb.isConnected) return;
+    thumb.setAttribute('onclick', 'openUpcomingTrailer(this.closest(".massive-watch-box"))');
+    thumb.style.cursor = '';
+    const label = thumb.querySelector('.upcoming-trailer-label');
+    if (label) label.style.display = '';
 }
 
 // Trailer/Online-Watch box-er playModalWatch()-er ekdom ekই pattern - shudhu
