@@ -6758,3 +6758,12 @@ html.light-mode .completed-card-tag { color: #15803d; background: rgba(255, 255,
 }
 .trailer-search-btn:hover { background: #b91c1c; }
 .trailer-search-icon { font-size: 12px; }
+
+/* Scanned file row-er delete button (admin ZIP/media popup) */
+.zip-file-remove-btn {
+    flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center;
+    width: 26px; height: 26px; margin-left: 6px; padding: 0;
+    border-radius: 6px; border: 1px solid rgba(248, 113, 113, 0.5);
+    background: transparent; color: #f87171; cursor: pointer;
+}
+.zip-file-remove-btn:hover { background: rgba(248, 113, 113, 0.15); }

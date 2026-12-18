@@ -10603,6 +10603,35 @@ function removeScannedZip(row, zipName) {
 }
 
 const ZIP_TRASH_SVG = '<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/></svg>';
+// Ekta-i scanned file baad dey (naam + size + ZIP group mile). Baki file thik thake.
+function removeScannedFile(row, name, size, zip) {
+    const listing = row && row._zipListing;
+    if (!listing) return;
+    const zipOf = f => f.zip || listing.zipName;
+    const idx = listing.files.findIndex(f => f.name === name && (f.size || 0) === Number(size) && zipOf(f) === zip);
+    if (idx < 0) return;
+    const files = listing.files.filter((_, i) => i !== idx);
+    if (!files.length) {
+        row._zipListing = null;
+    } else {
+        const total = files.reduce((sum, f) => sum + (f.size || 0), 0);
+        row._zipListing = {
+            ...listing,
+            zipSize: total,
+            files,
+            count: files.length,
+            totalSize: total,
+            zipSizes: listing.kind === 'media' ? { [MEDIA_ZIP_LABEL]: total } : listing.zipSizes
+        };
+    }
+    updateZipButtonText(row);
+    if (row._zipListing) {
+        showZipListingModal(row._zipListing, row);
+    } else {
+        closeZipContentsModal();
+    }
+}
+
 function zipRemoveButtonHTML(zipName) {
     const title = zipName ? 'Remove this ZIP' : 'Clear scanned ZIP';
     return `<button type="button" class="zip-remove-btn" data-zip="${escapeAttr(zipName)}" title="${escapeAttr(title)}">${ZIP_TRASH_SVG}</button>`;
@@ -10773,6 +10802,12 @@ function ensureZipContentsModal() {
     };
     const body = overlay.querySelector('.zip-contents-body');
     body.addEventListener('click', (e) => {
+        const fileRemoveBtn = e.target.closest('.zip-file-remove-btn');
+        if (fileRemoveBtn) {
+            e.stopPropagation();
+            if (overlay._row) removeScannedFile(overlay._row, fileRemoveBtn.getAttribute('data-file-name') || '', fileRemoveBtn.getAttribute('data-file-size'), fileRemoveBtn.getAttribute('data-file-zip') || '');
+            return;
+        }
         const removeBtn = e.target.closest('.zip-remove-btn');
         if (removeBtn) {
             e.stopPropagation();
@@ -10835,7 +10870,7 @@ function showZipListingModal(listing, row) {
             const kind = zipEntryKind(base);
             const extraKind = /\.txt$/i.test(base) ? (entry.size <= ZIP_TEXT_MAX_BYTES ? 'text' : null) : (ZIP_IMAGE_EXT_RE.test(base) && entry.size <= ZIP_IMAGE_MAX_BYTES ? 'image' : null);
             const extraKey = extraKind === 'text' ? zipTextKey(entry.extraZip || zip, entry.name, entry.size) : (extraKind === 'image' ? zipImageKey(base, entry.size) : '');
-            sectionMap.get(key).items.push({ base, size: entry.size, kind: kind, extraKind: extraKind, extraKey: extraKey });
+            sectionMap.get(key).items.push({ base, name: entry.name, zip: zip, size: entry.size, kind: kind, extraKind: extraKind, extraKey: extraKey });
         });
         const multiZip = new Set(sections.map(sec => sec.zip)).size > 1;
         let html = '';
@@ -10910,6 +10945,7 @@ function showZipListingModal(listing, row) {
                         <span class="zip-file-name" title="${escapeAttr(it.base)}">${escapeHtml(it.base)}</span>
                         <span class="zip-file-size">${formatZipBytes(it.size)}</span>
                         <span class="zip-ext-badge kind-${it.kind}">${escapeHtml(ext)}</span>
+                        ${removable ? `<button type="button" class="zip-file-remove-btn" data-file-name="${escapeAttr(it.name || it.base)}" data-file-size="${Number(it.size) || 0}" data-file-zip="${escapeAttr(it.zip || '')}" title="Remove this file">${ZIP_TRASH_SVG}</button>` : ''}
                     </div>`;
             });
             html += '</div>';
