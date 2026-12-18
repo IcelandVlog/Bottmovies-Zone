@@ -11299,7 +11299,8 @@ function loadMovieIntoAdminForm(movie) {
         }
     } else {
         if (blocks.length > 0) {
-            blocks.forEach(sec => addMovieLinkRow({ label: sec.label || '', link: sec.link || '', size: sec.size || '' }));
+            // Sob field (fileType, quality, zipFiles/zipKind ityadi) pathate hobe, na hole MKV type ar scan kora file-gulo hariye jay
+            blocks.forEach(sec => addMovieLinkRow({ ...sec, label: sec.label || '', link: sec.link || '', size: sec.size || '' }));
         } else {
             addMovieLinkRow();
         }
