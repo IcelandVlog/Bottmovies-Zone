@@ -1231,7 +1231,9 @@ function buildPublicZipButtonsHTML(movie) {
         };
     }
     publicZipListings = [merged];
-    return `<button type="button" class="zip-public-btn" title="ZIP contents" onclick="openPublicZipContents(0)"><svg class="zip-public-icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M10 12h2v2h-2z"/><path d="M10 16h2v2h-2z"/></svg><span>ZIP contents</span></button>`;
+    // Sob listing media (MKV/MP4) hole button-e "Media contents" lekha hobe, na hole "ZIP contents"
+    const btnLabel = listings.every(l => l.kind === 'media') ? 'Media contents' : 'ZIP contents';
+    return `<button type="button" class="zip-public-btn" title="${btnLabel}" onclick="openPublicZipContents(0)"><svg class="zip-public-icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M10 12h2v2h-2z"/><path d="M10 16h2v2h-2z"/></svg><span>${btnLabel}</span></button>`;
 }
 
 function openPublicZipContents(index) {
