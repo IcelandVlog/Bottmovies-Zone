@@ -10497,8 +10497,19 @@ async function openZipExtraViewer(kind, key, title) {
         overlay.id = 'zipExtraViewer';
         overlay.className = 'zip-extra-overlay';
         overlay.innerHTML = '<div class="zip-extra-box"><div class="zip-extra-head"><span class="zip-extra-title"></span><button type="button" class="zip-extra-close" aria-label="Close">×</button></div><div class="zip-extra-body"></div></div>';
-        overlay.addEventListener('click', e => { if (e.target === overlay || e.target.closest('.zip-extra-close')) overlay.remove(); });
+        overlay.addEventListener('click', e => {
+            if (e.target === overlay || e.target.closest('.zip-extra-close')) {
+                // Amra lock korle-i unlock korbo; age theke modal lock thakle chhoya hobe na
+                if (overlay.dataset.scrollLock === '1') document.body.classList.remove('modal-open');
+                overlay.remove();
+            }
+        });
         document.body.appendChild(overlay);
+        // Viewer khola thakle pichone page scroll hobe na (scroll chaining/jank bondho)
+        if (!document.body.classList.contains('modal-open')) {
+            document.body.classList.add('modal-open');
+            overlay.dataset.scrollLock = '1';
+        }
     }
     overlay.querySelector('.zip-extra-title').textContent = title || '';
     const bodyEl = overlay.querySelector('.zip-extra-body');
