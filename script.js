@@ -698,6 +698,7 @@ function applyManualSerialPositions(list) {
 
     const result = [...topPinned, ...autoItems];
     const minPos = topPinned.length;
+    let lastManualIdx = -1; // age-er manual item kothay boslo; serial-er order ulte jabe na
     manualItems.forEach(item => {
         let pos = Math.round(item.display_order) - 1;
         if (Number.isNaN(pos) || pos < 0) pos = 0;
@@ -706,8 +707,11 @@ function applyManualSerialPositions(list) {
         const itemPin = getPinDate(item);
         const newerThanTop = !!itemPin && (!topPinned.length || String(itemPin) > String(getPinDate(topPinned[0])));
         if (!newerThanTop && pos < minPos) pos = minPos;
+        // Ager manual item-er poreo-i boshbe (2 er age 3 boshe jaoa bondho)
+        if (pos <= lastManualIdx) pos = lastManualIdx + 1;
         if (pos > result.length) pos = result.length;
         result.splice(pos, 0, item);
+        lastManualIdx = pos;
     });
     return result;
 }
@@ -11535,7 +11539,7 @@ async function submitAdminContent() {
             if (pinnedMovies && pinnedMovies.length > 0) {
                 const bumpResults = await Promise.all(
                     pinnedMovies.map(m =>
-                        supabaseClient.from('movies').update({ display_order: m.display_order + 1 }).eq('id', m.id)
+                        supabaseClient.from('movies').update({ display_order: Number(m.display_order) + 1 }).eq('id', m.id)
                     )
                 );
                 const bumpError = bumpResults.find(r => r.error);
@@ -11837,22 +11841,30 @@ async function updateMovieDisplayOrder(movie, rawValue, btn) {
         // পিছিয়ে দেওয়া হচ্ছে - যাতে দুটো item একই Serial নাম্বার নিয়ে duplicate না হয়ে যায়।
         // Manual serial-gulo sob shomoy 1,2,3... ferot thakbe (gap thakbe na).
         // Ei item-take oi serial-e bosiye baki manual item-gulo serial onushare sajiye, jegulo bodle geche shegulo-i save hoy.
-        const others = allMovies
-            .filter(m => m.id !== movie.id && m.display_order != null)
-            .map((m, idx) => ({ m, idx }))
-            .sort((x, y) => (x.m.display_order - y.m.display_order) || (x.idx - y.idx))
-            .map(e => e.m);
-        let newOrder = others.slice();
-        if (value !== null) {
-            const pos = Math.min(Math.max(value - 1, 0), newOrder.length);
-            newOrder.splice(pos, 0, movie);
+        // Homepage-e ekhon ja dekhay (pinned + manual + auto) setar order-tai neya hoy, tarpor target ke bosano hoy
+        const shown = applyManualSerialPositions(allMovies.slice());
+        const without = shown.filter(m => String(m.id) !== String(movie.id));
+        let newOrder;
+        if (value === null) {
+            newOrder = without;
+        } else {
+            const pos = Math.min(Math.max(value - 1, 0), without.length);
+            newOrder = [...without.slice(0, pos), movie, ...without.slice(pos)];
         }
+        // Manual serial-wala, target, ar tar upore thaka recently-pinned item-gulo-o ekhon thekei serial pabe (duplicate ar shift-er jonno)
+        let lastKeepIdx = -1;
+        newOrder.forEach((m, i) => {
+            if (m.display_order != null || String(m.id) === String(movie.id)) lastKeepIdx = i;
+        });
         const changes = [];
         newOrder.forEach((m, i) => {
-            if (m.id === movie.id) return;
-            if (m.display_order !== i + 1) changes.push({ item: m, want: i + 1 });
+            if (String(m.id) === String(movie.id)) return;
+            const isManual = m.display_order != null;
+            const isTopPinned = m.display_order == null && !!getPinDate(m) && i <= lastKeepIdx;
+            if (!isManual && !isTopPinned) return;
+            if (Number(m.display_order) !== i + 1) changes.push({ item: m, want: i + 1 });
         });
-        const movieNewOrder = value === null ? null : newOrder.indexOf(movie) + 1;
+        const movieNewOrder = value === null ? null : newOrder.findIndex(m => String(m.id) === String(movie.id)) + 1;
 
         if (changes.length) {
             const results = await Promise.all(
@@ -13646,11 +13658,11 @@ async function shiftManualSerialsForTop(movieId, prevSerial) {
     );
     if (!targets.length) return;
     const results = await Promise.all(targets.map(m =>
-        supabaseClient.from('movies').update({ display_order: m.display_order + 1 }).eq('id', m.id)
+        supabaseClient.from('movies').update({ display_order: Number(m.display_order) + 1 }).eq('id', m.id)
     ));
     const failed = results.find(r => r.error);
     if (failed) throw failed.error;
-    targets.forEach(m => { m.display_order = m.display_order + 1; });
+    targets.forEach(m => { m.display_order = Number(m.display_order) + 1; });
 }
 
 // Manual Update: ei content ekhon 1 no position-e chole jabe

@@ -6248,7 +6248,7 @@ html.light-mode .zip-serial { background-color: #f3f4f6; border-color: #e5e7eb; 
 }
 .zip-folder-head > * { flex-shrink: 0; }
 .zip-folder-head > .zip-folder-name { flex: 1 1 auto; flex-shrink: 1; }
-.zip-file-row { grid-template-columns: 22px minmax(0, 1fr) auto auto; }
+.zip-file-row { grid-template-columns: 22px minmax(0, 1fr) auto auto auto; }
 
 /* ZIP popup footer: Add another ZIP + Save */
 .zip-contents-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -6801,4 +6801,9 @@ html.light-mode .admin-posterlabel-times input[type="datetime-local"] { backgrou
 @media (min-width: 700px) {
     .admin-posterlabel-card .admin-db-info { flex: 1 1 0; }
     .admin-posterlabel-card .admin-original-actions { flex: 0 0 440px; width: 440px; }
+}
+
+/* File row ek line-e: icon, naam, size, type badge, delete button (mobile-e badge lukano) */
+@media (max-width: 480px) {
+    .zip-file-row { grid-template-columns: 18px minmax(0, 1fr) auto auto; }
 }
