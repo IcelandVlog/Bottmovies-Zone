@@ -584,6 +584,7 @@ if (location.protocol !== 'file:') { document.write('<base href="/">'); }
                 <button type="button" class="admin-nav-btn" id="adminNavBtnTrailer" onclick="switchAdminTab('trailer')">🎬 <span>Trailer / Teaser</span></button>
                 <button type="button" class="admin-nav-btn" id="adminNavBtnWatch" onclick="switchAdminTab('watch')">▶️ <span>Watch Button</span></button>
                 <button type="button" class="admin-nav-btn" id="adminNavBtnServer" onclick="switchAdminTab('server')">🖥️ <span>Server</span></button>
+                <button type="button" class="admin-nav-btn" id="adminNavBtnPosterlabel" onclick="switchAdminTab('posterlabel')">🏷️ <span>Poster Label</span></button>
                 <button type="button" class="admin-nav-btn" id="adminNavBtnOriginal" onclick="switchAdminTab('original')">🔤 <span>Original Title</span></button>
                 <button type="button" class="admin-nav-btn" id="adminNavBtnOngoing" onclick="switchAdminTab('ongoing')">📺 <span>Ongoing</span></button>
                 <button type="button" class="admin-nav-btn" id="adminNavBtnBanner" onclick="switchAdminTab('banner')">🎞️ <span>Hero Banner</span></button>
@@ -807,6 +808,14 @@ if (location.protocol !== 'file:') { document.write('<base href="/">'); }
                         <input type="text" id="adminWatchSearchInput" placeholder="🔍 Search content to add/edit Watch Button...">
                     </div>
                     <div class="admin-database-list" id="adminWatchList"></div>
+                </div>
+
+                <!-- POSTER LABEL TAB (poster-er upore chhoto text pill, jemon ONGOING; ekhane content-er jonno text lekha hoy) -->
+                <div class="admin-tab-content" id="adminTabPosterlabel" style="display:none;">
+                    <div class="admin-manage-search">
+                        <input type="text" id="adminPosterLabelSearchInput" placeholder="🔍 Search content to set its poster label...">
+                    </div>
+                    <div class="admin-database-list" id="adminPosterLabelList"></div>
                 </div>
 
                 <!-- ORIGINAL TITLE TAB (details page-e main title-er niche original title dekhay; ekhane dekha / edit / fetch kora jay) -->

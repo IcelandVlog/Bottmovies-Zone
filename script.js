@@ -750,7 +750,38 @@ function hasComingSoonSeason(movie) {
 // Card-er status tag:
 //  - coming soon season add holo: 1 din "Season N uploaded", tarpor "Uploading"
 //  - sob coming soon untick holo: 1 din "Completed"
+// Admin "Poster Label" tab theke set kora text: poster-er upor-bama kone-te chhoto pill hoye dekhay
+function posterLabelWindowOk(fromMs, untilMs, nowMs) {
+    return (!fromMs || nowMs >= fromMs) && (!untilMs || nowMs <= untilMs);
+}
+
+// Label thakle-i tag banay; time-window-er baire hole hidden thake (muche dile tag-i thake na)
+function buildPosterLabelTagHTML(movie) {
+    const label = (movie && movie.posterLabel ? String(movie.posterLabel) : '').trim();
+    if (!label) return '';
+    const fromMs = movie.posterLabelStart ? (Date.parse(movie.posterLabelStart) || 0) : 0;
+    const untilMs = movie.posterLabelEnd ? (Date.parse(movie.posterLabelEnd) || 0) : 0;
+    const show = posterLabelWindowOk(fromMs, untilMs, Date.now());
+    return `<span class="poster-label-tag" data-pl-from="${fromMs}" data-pl-until="${untilMs}"${show ? '' : ' hidden'}>${escapeHtml(label)}</span>`;
+}
+
+// Time shuru/shesh holeo page reload na kore label dekhano/lukano (prottek 30 second)
+function refreshPosterLabelWindows() {
+    const now = Date.now();
+    document.querySelectorAll('.poster-label-tag').forEach(el => {
+        const fromMs = Number(el.dataset.plFrom) || 0;
+        const untilMs = Number(el.dataset.plUntil) || 0;
+        el.hidden = !posterLabelWindowOk(fromMs, untilMs, now);
+    });
+}
+setInterval(refreshPosterLabelWindows, 30 * 1000);
+
+// Poster label (thakle) + status tag (ONGOING / Uploading ...) - sob card/details-e ekshathe bosbe
 function buildStatusTagHTML(movie) {
+    return buildPosterLabelTagHTML(movie) + (buildStatusTagCoreHTML(movie) || '');
+}
+
+function buildStatusTagCoreHTML(movie) {
     const DAY = 24 * 60 * 60 * 1000;
     const now = Date.now();
     const blocks = Array.isArray(movie && movie.downloadBlocks) ? movie.downloadBlocks : [];
@@ -1038,7 +1069,8 @@ async function runCardOngoingCheck() {
         }
         const wrap = card.querySelector('.poster-wrapper');
         if (wrap && isAutoOngoing(movie) && !wrap.querySelector('.uploading-card-tag, .ongoing-card-tag, .uploaded-card-tag, .completed-card-tag')) {
-            wrap.insertAdjacentHTML('beforeend', buildStatusTagHTML(movie));
+            // Label card-e age-i bosano hoye geche, tai shudhu status tag-ta add hoy (label duibar na pore)
+            wrap.insertAdjacentHTML('beforeend', buildStatusTagCoreHTML(movie) || '');
         }
     }
 }
@@ -1393,6 +1425,9 @@ async function fetchMoviesFromSupabase() {
                 } else if (currentAdminTab === 'server') {
                     const searchInput = document.getElementById('adminServerSearchInput');
                     renderAdminServerList(searchInput ? searchInput.value.trim() : '');
+                } else if (currentAdminTab === 'posterlabel') {
+                    const searchInput = document.getElementById('adminPosterLabelSearchInput');
+                    renderAdminPosterLabelList(searchInput ? searchInput.value.trim() : '');
                 } else if (currentAdminTab === 'original') {
                     const searchInput = document.getElementById('adminOriginalSearchInput');
                     renderAdminOriginalList(searchInput ? searchInput.value.trim() : '');
@@ -8069,6 +8104,7 @@ const ADMIN_TAB_TITLES = {
     watch: 'Watch Button',
     server: 'Server',
     original: 'Original Title',
+    posterlabel: 'Poster Label',
     ongoing: 'Ongoing',
     banner: 'Hero Banner',
     navigation: 'Navigation Menu',
@@ -8080,7 +8116,7 @@ const ADMIN_TAB_TITLES = {
 };
 
 function switchAdminTab(tab) {
-    const tabs = ['dashboard', 'add', 'manage', 'trailer', 'watch', 'server', 'original', 'ongoing', 'banner', 'sections', 'navigation', 'comments', 'requests', 'messages', 'alerts', 'trash'];
+    const tabs = ['dashboard', 'add', 'manage', 'trailer', 'watch', 'server', 'original', 'posterlabel', 'ongoing', 'banner', 'sections', 'navigation', 'comments', 'requests', 'messages', 'alerts', 'trash'];
     const validTab = tabs.includes(tab) ? tab : 'dashboard';
     currentAdminTab = validTab;
     setAdminTabUrlParam(validTab); // URL এ ট্যাব সেভ করে রাখো, refresh করলেও এই ট্যাবেই থাকবে
@@ -8110,6 +8146,9 @@ function switchAdminTab(tab) {
     } else if (validTab === 'server') {
         const searchInput = document.getElementById('adminServerSearchInput');
         renderAdminServerList(searchInput ? searchInput.value.trim() : '');
+    } else if (validTab === 'posterlabel') {
+        const searchInput = document.getElementById('adminPosterLabelSearchInput');
+        renderAdminPosterLabelList(searchInput ? searchInput.value.trim() : '');
     } else if (validTab === 'original') {
         const searchInput = document.getElementById('adminOriginalSearchInput');
         renderAdminOriginalList(searchInput ? searchInput.value.trim() : '');
@@ -8597,6 +8636,13 @@ function setupAdminPanel() {
     if (adminServerSearchInput) {
         adminServerSearchInput.addEventListener('input', function() {
             renderAdminServerList(this.value.trim());
+        });
+    }
+
+    const adminPosterLabelSearchInput = document.getElementById('adminPosterLabelSearchInput');
+    if (adminPosterLabelSearchInput) {
+        adminPosterLabelSearchInput.addEventListener('input', function() {
+            renderAdminPosterLabelList(this.value.trim());
         });
     }
 
@@ -11435,8 +11481,10 @@ async function submitAdminContent() {
         const downloadBlocks = (adminTmdbType === 'tv') ? collectSeasons() : collectMovieLinks();
         // Edit-er shomoy notun link add/change hole content 1 no-te jabe (linkUpdatedAt stamp)
         let linkStampPatch = {};
+        let editPrevSerial = null; // edit-er agey ei content-er manual serial (null = auto)
         if (editingId && linkUpdatedColumnExists()) {
             const oldMovie = allMovies.find(m => String(m.id) === String(editingId));
+            editPrevSerial = oldMovie ? oldMovie.display_order : null;
             const oldBlocks = oldMovie ? parseDownloadBlocksValue(oldMovie.downloadBlocks) : [];
             // Notun link ba notun season (link chhara-o) add hole-o 1 no-te jabe
             const seasonAdded = Array.isArray(downloadBlocks) && Array.isArray(oldBlocks) && downloadBlocks.length > oldBlocks.length;
@@ -11513,6 +11561,11 @@ async function submitAdminContent() {
         }
 
         if (error) throw error;
+
+        // Edit-e content 1 no-te gele, ager chheye upore thaka manual serial-gulo 1 ghar niche sorbe (jemon notun add-e hoy)
+        if (editingId && linkStampPatch.linkUpdatedAt) {
+            await shiftManualSerialsForTop(editingId, editPrevSerial);
+        }
 
         // Notun series add korle TMDB-te episode ekhono release holei auto ongoing
         if (!editingId && insertedId) {
@@ -13276,6 +13329,133 @@ function renderAdminServerList(filter) {
 
 
 // Original Title tab - content-er original title dekha, edit kora ar save kora
+// ==================== Admin: Poster Label tab ====================
+// Content-er jonno poster-e dekhanor chhoto text (jemon ONGOING pill). Khali rakhle kichhu dekhabe na.
+// DB column: posterLabel (text) - Supabase SQL editor-e POSTER_LABEL_SQL run korte hobe.
+const POSTER_LABEL_SQL = 'alter table public.movies add column if not exists "posterLabel" text; alter table public.movies add column if not exists "posterLabelStart" timestamptz; alter table public.movies add column if not exists "posterLabelEnd" timestamptz;';
+const POSTER_LABEL_MAX = 30;
+
+// datetime-local input-er jonno ISO -> "YYYY-MM-DDTHH:mm" (local time)
+function toLocalInputValue(iso) {
+    if (!iso) return '';
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return '';
+    const pad = n => String(n).padStart(2, '0');
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+}
+
+function renderAdminPosterLabelList(filter) {
+    const container = document.getElementById('adminPosterLabelList');
+    if (!container) return;
+    container.innerHTML = '';
+
+    const q = (filter || '').toLowerCase().trim();
+    const source = Array.isArray(allMovies) ? allMovies.filter(m => !m.deleted_at) : [];
+    const filtered = q ? source.filter(m => {
+        const t = (m.title || '').toLowerCase();
+        const sn = (m.searchName || '').toLowerCase();
+        const pl = (m.posterLabel || '').toLowerCase();
+        return t.includes(q) || sn.includes(q) || pl.includes(q);
+    }) : source;
+
+    if (filtered.length === 0) {
+        container.innerHTML = moviesDataLoaded
+            ? '<div class="admin-db-empty">No content found.</div>'
+            : '<div class="admin-db-empty">Loading content...</div>';
+        return;
+    }
+
+    filtered.forEach(movie => {
+        const isTv = movie.tmdbType === 'tv';
+        const card = document.createElement('div');
+        card.className = 'admin-db-card admin-original-card admin-posterlabel-card';
+        card.innerHTML = `
+            <img class="admin-db-thumb" src="${movie.poster || ADMIN_POSTER_PLACEHOLDER}" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src='${ADMIN_POSTER_PLACEHOLDER}';">
+            <div class="admin-db-info">
+                <div class="admin-db-title">${escapeHtml(stripYearSuffix(movie.title) || 'Untitled')}</div>
+                <div class="admin-db-meta">${isTv ? 'TV Series' : 'Movie'}${movie.posterLabel ? '' : ' · no poster label'}</div>
+            </div>
+            <div class="admin-original-actions">
+                <input type="text" class="admin-original-input admin-posterlabel-input" maxlength="${POSTER_LABEL_MAX}" placeholder="e.g. ONGOING, NEW, HD" value="${escapeAttr(movie.posterLabel || '')}">
+                <div class="admin-posterlabel-times">
+                    <label>From <input type="datetime-local" class="admin-posterlabel-from" value="${toLocalInputValue(movie.posterLabelStart)}"></label>
+                    <label>Until (optional) <input type="datetime-local" class="admin-posterlabel-until" value="${toLocalInputValue(movie.posterLabelEnd)}"></label>
+                </div>
+                <span class="admin-server-save-status" aria-live="polite"></span>
+            </div>
+        `;
+        const textInput = card.querySelector('.admin-posterlabel-input');
+        const fromInput = card.querySelector('.admin-posterlabel-from');
+        const untilInput = card.querySelector('.admin-posterlabel-until');
+        const statusEl = card.querySelector('.admin-server-save-status');
+        const autoSave = () => {
+            clearTimeout(timer);
+            saveAdminPosterLabel(movie, {
+                label: textInput.value.trim(),
+                start: fromInput.value,
+                until: untilInput.value
+            }, statusEl);
+        };
+        // Text: type korar ektu pore (debounce) ba field chharle ba Enter chaple save. Time change holeo save.
+        let timer = null;
+        textInput.addEventListener('input', () => {
+            clearTimeout(timer);
+            if (statusEl) { statusEl.className = 'admin-server-save-status'; statusEl.textContent = 'Typing...'; }
+            timer = setTimeout(autoSave, 900);
+        });
+        textInput.addEventListener('blur', autoSave);
+        textInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); autoSave(); textInput.blur(); } });
+        fromInput.addEventListener('change', autoSave);
+        untilInput.addEventListener('change', autoSave);
+        container.appendChild(card);
+
+        // Poster save kora na thakle Database list-er moto TMDB/OMDb theke auto thumbnail anbo
+        if (!movie.poster) {
+            const imgEl = card.querySelector('.admin-db-thumb');
+            fetchTmdbPosterQuick(movie).then(url => {
+                if (url && imgEl && imgEl.isConnected) imgEl.src = url;
+            });
+        }
+    });
+}
+
+async function saveAdminPosterLabel(movie, state, statusEl) {
+    if (!movie || !movie.id) return false;
+    const label = (state.label || '').slice(0, POSTER_LABEL_MAX) || null;
+    // Label na thakle time-o rakha hobe na (label muchle time-o remove)
+    const startIso = label && state.start ? new Date(state.start).toISOString() : null;
+    const endIso = label && state.until ? new Date(state.until).toISOString() : null;
+    if (startIso && endIso && Date.parse(endIso) <= Date.parse(startIso)) {
+        if (statusEl) { statusEl.className = 'admin-server-save-status err'; statusEl.textContent = 'Until must be after From'; }
+        return false;
+    }
+    const same = (movie.posterLabel || null) === label
+        && (movie.posterLabelStart ? new Date(movie.posterLabelStart).toISOString() : null) === startIso
+        && (movie.posterLabelEnd ? new Date(movie.posterLabelEnd).toISOString() : null) === endIso;
+    if (same) {
+        if (statusEl) { statusEl.className = 'admin-server-save-status ok'; statusEl.textContent = 'Saved'; }
+        return true;
+    }
+    if (statusEl) { statusEl.className = 'admin-server-save-status'; statusEl.textContent = 'Saving...'; }
+    try {
+        const { error } = await supabaseClient.from('movies')
+            .update({ posterLabel: label, posterLabelStart: startIso, posterLabelEnd: endIso })
+            .eq('id', movie.id);
+        if (error) throw error;
+        movie.posterLabel = label;
+        movie.posterLabelStart = startIso;
+        movie.posterLabelEnd = endIso;
+        if (statusEl) { statusEl.classList.add('ok'); statusEl.textContent = 'Saved'; }
+        showToast('Poster label saved for "' + (movie.title || 'this item') + '"');
+        return true;
+    } catch (err) {
+        console.error('Save poster label error:', err);
+        if (statusEl) { statusEl.classList.add('err'); statusEl.textContent = 'Failed'; }
+        showToast('Save failed. Run the poster label SQL first (columns posterLabel, posterLabelStart, posterLabelEnd). ' + (err && err.message ? err.message : ''), 'error');
+        return false;
+    }
+}
+
 function renderAdminOriginalList(filter) {
     const container = document.getElementById('adminOriginalList');
     if (!container) return;
@@ -13456,6 +13636,23 @@ function renderAdminOngoingList(filter) {
     });
 }
 
+// Ekta content 1 no-te gele: jader manual serial (display_order) ei content-er purono serial-er cheye chhoto chhilo,
+// tader prottekke 1 ghar niche sorano hoy (2 → 3, 1 → 2 ...), jate serial-er order thik thake.
+// prevSerial = null (age Auto chhilo) hole sob manual item-i 1 ghar niche jabe.
+async function shiftManualSerialsForTop(movieId, prevSerial) {
+    const limit = (prevSerial == null) ? Infinity : Number(prevSerial);
+    const targets = allMovies.filter(m =>
+        String(m.id) !== String(movieId) && m.display_order != null && m.display_order < limit
+    );
+    if (!targets.length) return;
+    const results = await Promise.all(targets.map(m =>
+        supabaseClient.from('movies').update({ display_order: m.display_order + 1 }).eq('id', m.id)
+    ));
+    const failed = results.find(r => r.error);
+    if (failed) throw failed.error;
+    targets.forEach(m => { m.display_order = m.display_order + 1; });
+}
+
 // Manual Update: ei content ekhon 1 no position-e chole jabe
 async function bumpMovieToTop(movie, statusEl) {
     if (!movie || !movie.id) return false;
@@ -13467,8 +13664,10 @@ async function bumpMovieToTop(movie, statusEl) {
     try {
         const nowIso = new Date().toISOString();
         // Update chaple manual Serial (display_order) khali kore dey, jate content sotti 1 no-te jay
+        const prevSerial = movie.display_order;
         const { error } = await supabaseClient.from('movies').update({ linkUpdatedAt: nowIso, display_order: null }).eq('id', movie.id);
         if (error) throw error;
+        await shiftManualSerialsForTop(movie.id, prevSerial);
         movie.linkUpdatedAt = nowIso;
         movie.display_order = null;
         if (statusEl) { statusEl.classList.add('ok'); statusEl.textContent = 'Moved to #1'; }
