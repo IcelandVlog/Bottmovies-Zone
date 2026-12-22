@@ -682,38 +682,69 @@ let currentPage = 1;
 // position-এই (1-indexed) বসবে - বাকি "Auto" (display_order না-দেওয়া) item গুলো
 // নিজেদের আগের আপেক্ষিক ক্রম ঠিক রেখে ফাঁকা জায়গাগুলোয় বসে যাবে।
 // একাধিক item-এ একই serial দিলে, ছোট id / আগে processed হওয়া item আগে বসবে।
+// Ongoing series-er notun episode (recent window-e) ache kina
+function isRecentEpisodePinned(movie) {
+    if (!movie || movie.tmdbType !== 'tv') return false;
+    const recent = recentEpisodeMap.get(movie.id);
+    return !!recent && recent >= daysAgoYMD(NEW_EPISODE_WINDOW_DAYS) && recent <= todayYMD();
+}
+
+// Notun episode asle (manual serial thakleo) content 1 no-te jabe, tar purono serial-er age-er sob manual item 1 ghar niche sorbe.
+// Edit-er shift-er moto-i: 10 theke 1 -> 1..9 ek ghar kore niche, 10-er jaygay 9 ashbe.
 function applyManualSerialPositions(list) {
     if (!Array.isArray(list)) return list;
-    // Recently updated / new content (pinned, serial nei) sob-sheye upore thakbe - manual serial-er age.
-    // Manual serial-wala content (1, 2, 3...) tarpor oi serial-e bosbe, ar auto content sheshe.
+    const movedList = list.filter(m => m.display_order != null && isRecentEpisodePinned(m));
+    if (!movedList.length) return applyManualCore(list);
+    const movedIds = new Set(movedList.map(m => String(m.id)));
+    const virt = list.map(m => ({ ...m }));
+    const back = new Map(virt.map((v, i) => [v, list[i]]));
+    const movedVirt = virt
+        .filter(v => movedIds.has(String(v.id)))
+        .sort((a, b) => Number(b.display_order) - Number(a.display_order));
+    movedVirt.forEach(mv => {
+        const k = Number(mv.display_order);
+        virt.forEach(v => {
+            if (v === mv || movedIds.has(String(v.id)) || v.display_order == null) return;
+            if (Number(v.display_order) < k) v.display_order = Number(v.display_order) + 1;
+        });
+        mv.display_order = null; // ekhon pinned (top-e) hobe
+    });
+    return applyManualCore(virt).map(v => back.get(v));
+}
+
+function applyManualCore(list) {
+    if (!Array.isArray(list)) return list;
+    // Serial (display_order) = homepage-er exact position (1-indexed). Manual item-gulo tader serial-e-i boshbe;
+    // pinned (recent) item-gulo khali slot-e boshbe, tarpor auto content. Pinned-er sonkhya manual serial-ke sorabe na.
+    const total = list.length;
     const pinnedAll = list.filter(m => getPinDate(m))
         .sort((a, b) => String(getPinDate(b)).localeCompare(String(getPinDate(a))));
     const topPinned = pinnedAll.filter(m => m.display_order == null);
     const autoItems = list.filter(m => m.display_order == null && !getPinDate(m));
     const manualItems = list
         .filter(m => m.display_order != null)
-        .map((m, idx) => ({ m, idx })) // stable tie-break এর জন্য আগের index মনে রাখা
-        .sort((a, b) => (a.m.display_order - b.m.display_order) || (a.idx - b.idx))
+        .map((m, idx) => ({ m, idx }))
+        .sort((a, b) => (Number(a.m.display_order) - Number(b.m.display_order)) || (a.idx - b.idx))
         .map(entry => entry.m);
 
-    const result = [...topPinned, ...autoItems];
-    const minPos = topPinned.length;
-    let lastManualIdx = -1; // age-er manual item kothay boslo; serial-er order ulte jabe na
+    const slots = new Array(total).fill(null);
     manualItems.forEach(item => {
-        let pos = Math.round(item.display_order) - 1;
+        let pos = Math.round(Number(item.display_order)) - 1;
         if (Number.isNaN(pos) || pos < 0) pos = 0;
-        // Jodi ei manual item-ta (notun add / notun serial) sob-theke-notun pinned update-er cheye newer hoy, tar serial-i jitbe;
-        // na hole recently-updated content upore thakbe
-        const itemPin = getPinDate(item);
-        const newerThanTop = !!itemPin && (!topPinned.length || String(itemPin) > String(getPinDate(topPinned[0])));
-        if (!newerThanTop && pos < minPos) pos = minPos;
-        // Ager manual item-er poreo-i boshbe (2 er age 3 boshe jaoa bondho)
-        if (pos <= lastManualIdx) pos = lastManualIdx + 1;
-        if (pos > result.length) pos = result.length;
-        result.splice(pos, 0, item);
-        lastManualIdx = pos;
+        if (pos >= total) pos = total - 1;
+        // Ei serial-er slot-e jodi age theke kew thake (duplicate), tar pore-er khali slot-e boshbe
+        let p = pos;
+        while (p < total && slots[p] !== null) p++;
+        if (p >= total) { p = pos; while (p >= 0 && slots[p] !== null) p--; }
+        if (p >= 0 && p < total) slots[p] = item;
     });
-    return result;
+    // Baki khali slot-e: age recently-pinned, tarpor auto content
+    const rest = [...topPinned, ...autoItems];
+    let r = 0;
+    for (let i = 0; i < total; i++) {
+        if (slots[i] === null) slots[i] = rest[r++] || null;
+    }
+    return slots.filter(Boolean);
 }
 
 // ==================== Ongoing (TV series) ====================
@@ -12377,8 +12408,18 @@ async function saveAdminTrailerSettings(movie, card, btn) {
             payload = { trailerLink: linkRaw, trailerThumb: thumbRaw };
         }
 
+        // Content update (trailer/watch change) holeo content 1 no-te jabe, purono serial-er upor-er manual item-gulo ek ghar niche sorbe
+        const stampTop = linkUpdatedColumnExists();
+        const prevSerialTop = movie.display_order;
+        if (stampTop) payload = { ...payload, linkUpdatedAt: new Date().toISOString(), display_order: null };
+
         const { error } = await supabaseClient.from('movies').update(payload).eq('id', movie.id);
         if (error) throw error;
+        if (stampTop) {
+            await shiftManualSerialsForTop(movie.id, prevSerialTop);
+            movie.linkUpdatedAt = payload.linkUpdatedAt;
+            movie.display_order = null;
+        }
 
         // Local cache (allMovies)-o update kore dao, jate tab abar render korle
         // ba movie-r modal khullei notun data shathe shathe dekha jay.
@@ -13225,8 +13266,18 @@ async function saveAdminWatchSettings(movie, card, btn, getOnState) {
             payload = { watchEnabled, watchLink: linkRaw, watchThumb: thumbRaw };
         }
 
+        // Content update (trailer/watch change) holeo content 1 no-te jabe, purono serial-er upor-er manual item-gulo ek ghar niche sorbe
+        const stampTop = linkUpdatedColumnExists();
+        const prevSerialTop = movie.display_order;
+        if (stampTop) payload = { ...payload, linkUpdatedAt: new Date().toISOString(), display_order: null };
+
         const { error } = await supabaseClient.from('movies').update(payload).eq('id', movie.id);
         if (error) throw error;
+        if (stampTop) {
+            await shiftManualSerialsForTop(movie.id, prevSerialTop);
+            movie.linkUpdatedAt = payload.linkUpdatedAt;
+            movie.display_order = null;
+        }
 
         movie.watchEnabled = watchEnabled;
         movie.watchThumb = thumbRaw;
