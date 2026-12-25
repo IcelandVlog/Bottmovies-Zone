@@ -789,6 +789,7 @@ if (location.protocol !== 'file:') { document.write('<base href="/">'); }
                     </div>
                     <div class="admin-backfill-box" id="adminBackfillBox">
                         <button type="button" class="admin-backfill-btn" id="adminBackfillBtn" onclick="backfillOriginalTitles()">🔄 Fetch Original Titles For Existing Content</button>
+                        <button type="button" class="admin-backfill-btn" id="adminRenumberSerialsBtn" onclick="renumberAllSerials(this)">🔢 Renumber All Serials (match homepage order)</button>
                         <div class="admin-backfill-status" id="adminBackfillStatus"></div>
                     </div>
                     <div class="admin-database-list" id="adminDatabaseList"></div>

@@ -11568,13 +11568,15 @@ async function submitAdminContent() {
             if (pinnedFetchError) throw pinnedFetchError;
 
             if (pinnedMovies && pinnedMovies.length > 0) {
-                const bumpResults = await Promise.all(
-                    pinnedMovies.map(m =>
-                        supabaseClient.from('movies').update({ display_order: Number(m.display_order) + 1 }).eq('id', m.id)
+                // Sob manual serial ekbar sajiye 2,3,4... korchi (age-er duplicate ba gap thakleo ekhane thik hoye jabe)
+                const sortedPinned = pinnedMovies.slice().sort((a, b) => Number(a.display_order) - Number(b.display_order));
+                const renumberResults = await Promise.all(
+                    sortedPinned.map((m, i) =>
+                        supabaseClient.from('movies').update({ display_order: i + 2 }).eq('id', m.id)
                     )
                 );
-                const bumpError = bumpResults.find(r => r.error);
-                if (bumpError) throw bumpError.error;
+                const renumberError = renumberResults.find(r => r.error);
+                if (renumberError) throw renumberError.error;
             }
 
             payload.display_order = 1;
@@ -13392,6 +13394,51 @@ function renderAdminServerList(filter) {
 
 
 // Original Title tab - content-er original title dekha, edit kora ar save kora
+// ==================== Admin: Renumber all serials ====================
+// Ekbar-e sob content-er Serial current homepage order onujayi 1,2,3... kore sajiye dey (duplicate/gap thakbe na)
+async function renumberAllSerials(btn) {
+    // Browser-er confirm() box app-er bhitore center-e ashe na, tai button-tai dui-bar click korle chalbe
+    if (btn && !btn.dataset.armed) {
+        btn.dataset.armed = '1';
+        btn.textContent = '⚠️ Click again to renumber all serials';
+        clearTimeout(btn._armTimer);
+        btn._armTimer = setTimeout(() => {
+            delete btn.dataset.armed;
+            btn.textContent = '🔢 Renumber All Serials (match homepage order)';
+        }, 5000);
+        return;
+    }
+    if (btn) { clearTimeout(btn._armTimer); delete btn.dataset.armed; }
+    const live = (Array.isArray(allMovies) ? allMovies : []).filter(m => !m.deleted_at);
+    if (!live.length) { showToast('No content loaded yet. Please wait and try again.', 'error'); return; }
+    const ordered = applyManualSerialPositions(live);
+    if (btn) { btn.disabled = true; btn.textContent = 'Renumbering...'; }
+    try {
+        const CHUNK = 100;
+        for (let i = 0; i < ordered.length; i += CHUNK) {
+            const part = ordered.slice(i, i + CHUNK);
+            const results = await Promise.all(part.map((m, j) =>
+                supabaseClient.from('movies').update({ display_order: i + j + 1 }).eq('id', m.id)
+            ));
+            const failed = results.find(r => r.error);
+            if (failed) throw failed.error;
+        }
+        ordered.forEach((m, i) => { m.display_order = i + 1; });
+        sortAllMoviesByDisplayOrder();
+        moviesList = [...allMovies];
+        reorderFilteredMoviesToMatchAllMovies();
+        renderMoviesByPage(currentFilteredMovies, currentPage || 1);
+        const searchInput = document.getElementById('adminSearchInput');
+        renderAdminDatabaseList(searchInput ? searchInput.value.trim() : '');
+        showToast('✅ ' + ordered.length + ' content renumbered (1 to ' + ordered.length + ')');
+    } catch (err) {
+        console.error('renumberAllSerials error:', err);
+        showToast('❌ Renumber failed: ' + (err && err.message ? err.message : 'Unknown error'), 'error');
+    } finally {
+        if (btn) { btn.disabled = false; btn.textContent = '🔢 Renumber All Serials (match homepage order)'; }
+    }
+}
+
 // ==================== Admin: Poster Label tab ====================
 // Content-er jonno poster-e dekhanor chhoto text (jemon ONGOING pill). Khali rakhle kichhu dekhabe na.
 // DB column: posterLabel (text) - Supabase SQL editor-e POSTER_LABEL_SQL run korte hobe.
