@@ -727,22 +727,22 @@ function applyManualCore(list) {
         .sort((a, b) => (Number(a.m.display_order) - Number(b.m.display_order)) || (a.idx - b.idx))
         .map(entry => entry.m);
 
+    // Manual serial-wala content tar serial-e-i thakbe, pinned (recent auto) content baki khali ghar-e boshbe.
+    const P = topPinned.length;
     const slots = new Array(total).fill(null);
+    topPinned.forEach((m, i) => { slots[i] = m; });
     manualItems.forEach(item => {
         let pos = Math.round(Number(item.display_order)) - 1;
         if (Number.isNaN(pos) || pos < 0) pos = 0;
         if (pos >= total) pos = total - 1;
-        // Ei serial-er slot-e jodi age theke kew thake (duplicate), tar pore-er khali slot-e boshbe
         let p = pos;
         while (p < total && slots[p] !== null) p++;
         if (p >= total) { p = pos; while (p >= 0 && slots[p] !== null) p--; }
         if (p >= 0 && p < total) slots[p] = item;
     });
-    // Baki khali slot-e: age recently-pinned, tarpor auto content
-    const rest = [...topPinned, ...autoItems];
     let r = 0;
     for (let i = 0; i < total; i++) {
-        if (slots[i] === null) slots[i] = rest[r++] || null;
+        if (slots[i] === null) slots[i] = autoItems[r++] || null;
     }
     return slots.filter(Boolean);
 }
