@@ -8595,6 +8595,246 @@ async function toggleTrafficPanel() {
     }
 }
 
+// ---------- Dashboard stat cards: click korle oi bibhager full list dekhay ----------
+const ADMIN_STAT_CARD_KEYS = {
+    adminStatTotalContent: 'content', adminStatMovies: 'movies', adminStatSeries: 'series',
+    adminStatTotalViews: 'views', adminStatCategories: 'categories', adminStatComments: 'comments',
+    adminStatUsers: 'users', adminStatAlerts: 'alerts', adminStatRequests: 'requests',
+    adminStatMessages: 'messages', adminStatTrash: 'trash'
+};
+let adminStatActiveKey = null;
+
+function wireAdminStatCards() {
+    Object.keys(ADMIN_STAT_CARD_KEYS).forEach(valueId => {
+        const valueEl = document.getElementById(valueId);
+        const card = valueEl ? valueEl.closest('.admin-stat-card') : null;
+        if (!card) return;
+        const key = ADMIN_STAT_CARD_KEYS[valueId];
+        card.classList.add('is-clickable');
+        card.setAttribute('role', 'button');
+        card.setAttribute('tabindex', '0');
+        card.setAttribute('title', 'Click to see details');
+        card.addEventListener('click', () => toggleAdminStatDetail(key, card));
+        card.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleAdminStatDetail(key, card); } });
+    });
+}
+
+function clearAdminStatActive() {
+    adminStatActiveKey = null;
+    adminStatDetailState = null;
+    document.querySelectorAll('.admin-stat-card.is-active').forEach(c => c.classList.remove('is-active'));
+}
+
+function firstTextField(obj, keys) {
+    for (const k of keys) if (obj && typeof obj[k] === 'string' && obj[k].trim()) return obj[k].trim();
+    return '';
+}
+
+function fmtStatDate(v) {
+    if (!v) return '';
+    const d = new Date(v);
+    return isNaN(d.getTime()) ? '' : d.toLocaleString();
+}
+
+async function toggleAdminStatDetail(key, card) {
+    const panel = document.getElementById('adminStatDetailPanel');
+    if (!panel) return;
+    if (adminStatActiveKey === key && panel.style.display !== 'none') {
+        panel.style.display = 'none';
+        clearAdminStatActive();
+        return;
+    }
+    adminStatActiveKey = key;
+    document.querySelectorAll('.admin-stat-card.is-active').forEach(c => c.classList.remove('is-active'));
+    if (card) card.classList.add('is-active');
+    panel.style.display = '';
+    panel.innerHTML = '<div class="admin-db-empty">Loading...</div>';
+    try {
+        const data = await buildAdminStatDetail(key);
+        if (adminStatActiveKey !== key) return; // ei-moddhe onno card click hole purono result dekhano hobe na
+        adminStatDetailState = { key, data, page: 1 };
+        renderAdminStatDetail(panel);
+    } catch (e) {
+        console.error('Stat detail error:', e);
+        if (adminStatActiveKey === key) {
+            panel.innerHTML = '<div class="admin-db-empty">Could not load details: ' + escapeHtml(e && e.message ? e.message : 'Unknown error') + '</div>';
+        }
+    }
+}
+
+async function buildAdminStatDetail(key) {
+    const live = (Array.isArray(allMovies) ? allMovies : []).filter(m => !m.deleted_at);
+    const titleOf = m => stripYearSuffix(m.title) || 'Untitled';
+    const movieItem = m => ({
+        main: titleOf(m),
+        sub: [m.tmdbType === 'tv' ? 'TV Series' : 'Movie', m.display_order != null ? 'Serial ' + m.display_order : 'Auto'].join(' · ')
+    });
+    switch (key) {
+        case 'content':
+            return { title: 'All Content', items: live.map(movieItem) };
+        case 'movies':
+            return { title: 'Movies', items: live.filter(m => m.tmdbType !== 'tv').map(movieItem) };
+        case 'series':
+            return { title: 'TV / Series', items: live.filter(m => m.tmdbType === 'tv').map(movieItem) };
+        case 'views':
+            return {
+                title: 'Total Views (by content)',
+                items: live.slice().sort((a, b) => (Number(b.views) || 0) - (Number(a.views) || 0))
+                    .map(m => ({ main: titleOf(m), sub: (Number(m.views) || 0).toLocaleString() + ' views' }))
+            };
+        case 'categories': {
+            const counts = {};
+            live.forEach(m => {
+                const cats = Array.isArray(m.category) ? m.category : (m.category ? String(m.category).split('|') : []);
+                cats.forEach(c => {
+                    const name = (c || '').trim();
+                    if (!name || name.toLowerCase() === 'all') return;
+                    counts[name] = (counts[name] || 0) + 1;
+                });
+            });
+            return {
+                title: 'Categories',
+                items: Object.keys(counts).sort((a, b) => counts[b] - counts[a])
+                    .map(name => ({ main: name, sub: counts[name] + ' items' }))
+            };
+        }
+        case 'trash':
+            return {
+                title: 'Recycle Bin',
+                items: (Array.isArray(allDeletedMovies) ? allDeletedMovies : [])
+                    .map(m => ({ main: titleOf(m), sub: 'Deleted ' + fmtStatDate(m.deleted_at) }))
+            };
+        case 'alerts':
+            return {
+                title: 'Broken Link Reports',
+                items: (Array.isArray(allLinkAlerts) ? allLinkAlerts : [])
+                    .map(a => ({ main: firstTextField(a, ['movie_title', 'title', 'note', 'url']) || 'Report', sub: fmtStatDate(a.created_at) }))
+            };
+        case 'requests':
+            return {
+                title: 'Request Here',
+                items: (Array.isArray(allAdminRequests) ? allAdminRequests : [])
+                    .map(r => ({ main: firstTextField(r, ['movie_title']) || 'Request', sub: fmtStatDate(r.created_at) }))
+            };
+        case 'messages':
+            return {
+                title: 'Messages',
+                items: (Array.isArray(allAdminMessages) ? allAdminMessages : [])
+                    .map(x => ({ main: firstTextField(x, ['message', 'content', 'text', 'body', 'name', 'email']) || 'Message', sub: fmtStatDate(x.created_at) }))
+            };
+        case 'comments': {
+            const { data, error } = await supabaseClient.from('comments').select('*').order('created_at', { ascending: false }).limit(300);
+            if (error) throw error;
+            return {
+                title: 'Comments',
+                items: (data || []).map(c => ({ main: firstTextField(c, ['content', 'comment', 'text', 'message', 'body']) || 'Comment', sub: fmtStatDate(c.created_at) }))
+            };
+        }
+        case 'users': {
+            const { data, error } = await supabaseClient.from('profiles').select('*').limit(500);
+            if (error) throw error;
+            return {
+                title: 'Registered Users',
+                items: (data || []).map(p => ({ main: firstTextField(p, ['username', 'full_name', 'email', 'name']) || String(p.id || 'User'), sub: fmtStatDate(p.created_at) }))
+            };
+        }
+    }
+    return { title: 'Details', items: [] };
+}
+
+// Page size setting: 10 / 20 / 30 / Custom. Browser-e save thake, refresh korleo thake.
+const ADMIN_STAT_PAGE_KEY = 'bmz_stat_page_size';
+const ADMIN_STAT_CUSTOM_KEY = 'bmz_stat_page_custom';
+let adminStatDetailState = null; // { key, data, page }
+
+function readStatPref(key, fallback) {
+    try { const v = localStorage.getItem(key); return v == null ? fallback : v; } catch (e) { return fallback; }
+}
+function writeStatPref(key, val) {
+    try { localStorage.setItem(key, String(val)); } catch (e) { /* storage na thakle-o chalbe */ }
+}
+function getAdminStatPageSetting() {
+    const mode = readStatPref(ADMIN_STAT_PAGE_KEY, '10');
+    const custom = parseInt(readStatPref(ADMIN_STAT_CUSTOM_KEY, '50'), 10);
+    return {
+        mode: ['10', '20', '30', 'custom'].includes(mode) ? mode : '10',
+        custom: (custom >= 1 && custom <= 5000) ? custom : 50
+    };
+}
+function currentAdminStatPageSize() {
+    const st = getAdminStatPageSetting();
+    return st.mode === 'custom' ? st.custom : Number(st.mode);
+}
+
+function renderAdminStatDetail(panel) {
+    const st = adminStatDetailState;
+    if (!st || !st.data) return;
+    const data = st.data;
+    const items = Array.isArray(data.items) ? data.items : [];
+    const setting = getAdminStatPageSetting();
+    const size = currentAdminStatPageSize();
+    const totalPages = Math.max(1, Math.ceil(items.length / size));
+    if (st.page > totalPages) st.page = totalPages;
+    if (st.page < 1) st.page = 1;
+    const start = (st.page - 1) * size;
+    const pageItems = items.slice(start, start + size);
+    const rows = pageItems.length
+        ? pageItems.map((it, i) => `
+            <div class="admin-stat-detail-row">
+                <span class="admin-stat-detail-no">${start + i + 1}</span>
+                <div class="admin-stat-detail-main">
+                    <div class="admin-stat-detail-name">${escapeHtml(it.main)}</div>
+                    ${it.sub ? `<div class="admin-stat-detail-sub">${escapeHtml(it.sub)}</div>` : ''}
+                </div>
+            </div>`).join('')
+        : '<div class="admin-db-empty">Nothing to show.</div>';
+    panel.innerHTML = `
+        <div class="admin-stat-detail-head">
+            <div class="admin-stat-detail-title">${escapeHtml(data.title)} <span class="admin-stat-detail-count">${items.length}</span></div>
+            <button type="button" class="admin-stat-detail-close" aria-label="Close">✕</button>
+        </div>
+        <div class="admin-stat-detail-controls">
+            <label>Rows per page
+                <select class="admin-stat-size">
+                    <option value="10" ${setting.mode === '10' ? 'selected' : ''}>10</option>
+                    <option value="20" ${setting.mode === '20' ? 'selected' : ''}>20</option>
+                    <option value="30" ${setting.mode === '30' ? 'selected' : ''}>30</option>
+                    <option value="custom" ${setting.mode === 'custom' ? 'selected' : ''}>Custom</option>
+                </select>
+            </label>
+            <input type="number" class="admin-stat-custom" min="1" max="5000" value="${setting.custom}" style="display:${setting.mode === 'custom' ? '' : 'none'};">
+        </div>
+        <div class="admin-stat-detail-list">${rows}</div>
+        <div class="admin-stat-detail-pager">
+            <button type="button" class="admin-stat-prev" ${st.page <= 1 ? 'disabled' : ''}>‹ Prev</button>
+            <span>Page ${st.page} of ${totalPages}</span>
+            <button type="button" class="admin-stat-next" ${st.page >= totalPages ? 'disabled' : ''}>Next ›</button>
+        </div>`;
+
+    const closeBtn = panel.querySelector('.admin-stat-detail-close');
+    if (closeBtn) closeBtn.addEventListener('click', () => { panel.style.display = 'none'; clearAdminStatActive(); });
+    const sizeSel = panel.querySelector('.admin-stat-size');
+    const customInp = panel.querySelector('.admin-stat-custom');
+    if (sizeSel) sizeSel.addEventListener('change', () => {
+        writeStatPref(ADMIN_STAT_PAGE_KEY, sizeSel.value);
+        st.page = 1;
+        renderAdminStatDetail(panel);
+    });
+    if (customInp) customInp.addEventListener('change', () => {
+        let v = parseInt(customInp.value, 10);
+        if (isNaN(v) || v < 1) v = 1;
+        if (v > 5000) v = 5000;
+        writeStatPref(ADMIN_STAT_CUSTOM_KEY, v);
+        writeStatPref(ADMIN_STAT_PAGE_KEY, 'custom');
+        st.page = 1;
+        renderAdminStatDetail(panel);
+    });
+    const prevBtn = panel.querySelector('.admin-stat-prev');
+    const nextBtn = panel.querySelector('.admin-stat-next');
+    if (prevBtn) prevBtn.addEventListener('click', () => { st.page -= 1; renderAdminStatDetail(panel); });
+    if (nextBtn) nextBtn.addEventListener('click', () => { st.page += 1; renderAdminStatDetail(panel); });
+}
+
 function setAdminStat(id, value) {
     const el = document.getElementById(id);
     if (el) el.textContent = value;
@@ -8603,6 +8843,7 @@ function setAdminStat(id, value) {
 // ---------- One-time wiring ----------
 
 function setupAdminPanel() {
+    wireAdminStatCards();
     const trafficCard = document.getElementById('adminTrafficCard');
     if (trafficCard) {
         trafficCard.addEventListener('click', toggleTrafficPanel);
@@ -11560,12 +11801,20 @@ async function submitAdminContent() {
         // ছোঁয়া হচ্ছে না - তারা নিজেদের existing (recency) ক্রমেই এই পিন করা item গুলোর নিচে থাকবে।
         if (!editingId) {
             submitBtn.textContent = 'Reordering serials...';
-            const { data: pinnedMovies, error: pinnedFetchError } = await supabaseClient
-                .from('movies')
-                .select('id, display_order')
-                .not('display_order', 'is', null);
-
-            if (pinnedFetchError) throw pinnedFetchError;
+            // Supabase ekbar sorboccho 1000 row dey, tai sob page kore anchhi (na hole onek content-er serial thik hobe na)
+            const pinnedMovies = [];
+            for (let from = 0; ; from += 1000) {
+                const { data: pageRows, error: pageErr } = await supabaseClient
+                    .from('movies')
+                    .select('id, display_order')
+                    .not('display_order', 'is', null)
+                    .order('id', { ascending: true })
+                    .range(from, from + 999);
+                if (pageErr) throw pageErr;
+                if (!pageRows || pageRows.length === 0) break;
+                pinnedMovies.push(...pageRows);
+                if (pageRows.length < 1000) break;
+            }
 
             if (pinnedMovies && pinnedMovies.length > 0) {
                 // Sob manual serial ekbar sajiye 2,3,4... korchi (age-er duplicate ba gap thakleo ekhane thik hoye jabe)
@@ -11804,7 +12053,8 @@ function renderAdminDatabaseList(filter) {
         card.className = 'admin-db-card';
         const cats = Array.isArray(movie.category) ? movie.category.join(', ') : (movie.category || '');
         const typeLabel = movie.tmdbType === 'tv' ? 'TV Series' : 'Movie';
-        const displaySerial = movie.display_order != null ? movie.display_order : (positionMap.get(movie.id) ?? '');
+        // Serial box-e homepage-er ekhon-kar position-i dekhano hoy (list-er order-er sathe sob somoy mile thakbe)
+        const displaySerial = positionMap.get(movie.id) ?? (movie.display_order != null ? movie.display_order : '');
         card.innerHTML = `
             <img class="admin-db-thumb" src="${movie.poster || ADMIN_POSTER_PLACEHOLDER}" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src='${ADMIN_POSTER_PLACEHOLDER}';">
             <div class="admin-db-info">
@@ -13423,8 +13673,8 @@ async function renumberAllSerials(btn) {
             const failed = results.find(r => r.error);
             if (failed) throw failed.error;
         }
-        ordered.forEach((m, i) => { m.display_order = i + 1; });
-        sortAllMoviesByDisplayOrder();
+        // DB theke abar sob content tule anchhi, jate admin-e je number dekhay sheta DB-r asol value (local guess na)
+        await fetchMoviesFromSupabase();
         moviesList = [...allMovies];
         reorderFilteredMoviesToMatchAllMovies();
         renderMoviesByPage(currentFilteredMovies, currentPage || 1);

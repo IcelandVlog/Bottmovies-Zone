@@ -6807,3 +6807,31 @@ html.light-mode .admin-posterlabel-times input[type="datetime-local"] { backgrou
 @media (max-width: 480px) {
     .zip-file-row { grid-template-columns: 18px minmax(0, 1fr) auto auto; }
 }
+
+/* Dashboard stat cards: clickable + detail list */
+.admin-stat-card.is-clickable { cursor: pointer; transition: transform .15s, border-color .15s, box-shadow .15s; }
+.admin-stat-card.is-clickable:hover, .admin-stat-card.is-clickable:focus-visible { transform: translateY(-2px); border-color: #60a5fa; outline: none; }
+.admin-stat-card.is-clickable.is-active { border-color: #60a5fa; box-shadow: inset 0 0 0 1px #60a5fa; }
+.admin-stat-detail { margin-top: 14px; padding: 14px; border: 1px solid rgba(128,128,128,.3); border-radius: 12px; background: rgba(128,128,128,.04); }
+.admin-stat-detail-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+.admin-stat-detail-title { font-weight: 800; font-size: 15px; }
+.admin-stat-detail-count { font-size: 12px; opacity: .7; margin-left: 6px; font-weight: 600; }
+.admin-stat-detail-close { background: transparent; border: 1px solid rgba(128,128,128,.4); color: inherit; border-radius: 6px; width: 30px; height: 30px; cursor: pointer; }
+.admin-stat-detail-list { max-height: 420px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+.admin-stat-detail-row { display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; border: 1px solid rgba(128,128,128,.25); border-radius: 8px; }
+.admin-stat-detail-no { min-width: 26px; font-size: 12px; opacity: .6; padding-top: 2px; }
+.admin-stat-detail-main { min-width: 0; flex: 1; }
+.admin-stat-detail-name { font-size: 13.5px; font-weight: 600; word-break: break-word; }
+.admin-stat-detail-sub { font-size: 12px; opacity: .7; margin-top: 2px; }
+
+/* Dashboard detail list: page size controls + pager */
+.admin-stat-detail-controls { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; font-size: 12.5px; }
+.admin-stat-detail-controls select, .admin-stat-detail-controls input { background: #0f131c; color: #e5e7eb; border: 1px solid #2a3348; border-radius: 6px; padding: 5px 8px; font-size: 12.5px; color-scheme: dark; }
+.admin-stat-detail-controls input { width: 90px; }
+html.light-mode .admin-stat-detail-controls select, html.light-mode .admin-stat-detail-controls input { background: #ffffff; color: #111827; border-color: #d1d5db; color-scheme: light; }
+.admin-stat-detail-pager { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 12px; font-size: 13px; flex-wrap: wrap; }
+.admin-stat-detail-pager button { background: transparent; border: 1px solid rgba(128,128,128,.4); color: inherit; border-radius: 6px; padding: 6px 12px; cursor: pointer; }
+.admin-stat-detail-pager button:disabled { opacity: .4; cursor: default; }
+
+/* Dashboard detail panel: niche-e Recently Added / Top Views section theke ektu space */
+.admin-stat-detail { margin: 14px 0 22px; }
