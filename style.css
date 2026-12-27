@@ -6771,7 +6771,7 @@ html.light-mode .completed-card-tag { color: #15803d; background: rgba(255, 255,
 
 /* Poster label: poster-er upor-bama kone-te chhoto pill (admin "Poster Label" tab theke set hoy) */
 .poster-label-tag {
-    position: absolute; left: 8px; top: 8px; z-index: 4;
+    position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); z-index: 4;
     max-width: calc(100% - 16px); padding: 3px 9px; border-radius: 999px;
     font-size: 10px; font-weight: 800; letter-spacing: .6px; text-transform: uppercase;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
