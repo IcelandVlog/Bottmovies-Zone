@@ -806,7 +806,8 @@ function buildPosterLabelTagHTML(movie) {
     const fromMs = movie.posterLabelStart ? (Date.parse(movie.posterLabelStart) || 0) : 0;
     const untilMs = movie.posterLabelEnd ? (Date.parse(movie.posterLabelEnd) || 0) : 0;
     const show = posterLabelWindowOk(fromMs, untilMs, Date.now());
-    return `<span class="poster-label-tag" data-pl-from="${fromMs}" data-pl-until="${untilMs}"${show ? '' : ' hidden'}>${escapeHtml(label)}</span>`;
+    const own = /^#[0-9a-f]{6}$/i.test(movie.posterLabelGlow || '') ? movie.posterLabelGlow.toLowerCase() : '';
+    return `<span class="poster-label-tag" data-pl-from="${fromMs}" data-pl-until="${untilMs}"${own ? ` data-glow="${own}"` : ''}${show ? '' : ' hidden'}>${escapeHtml(label)}</span>`;
 }
 
 // Time shuru/shesh holeo page reload na kore label dekhano/lukano (prottek 30 second)
@@ -819,6 +820,163 @@ function refreshPosterLabelWindows() {
     });
 }
 setInterval(refreshPosterLabelWindows, 30 * 1000);
+
+// Poster-er nicher ansher average color theke label-er color: poster-er sathe mile jay
+const posterAccentCache = new Map(); // img src -> Promise<[r,g,b] | null>
+function getPosterAccentColor(src) {
+    if (!src) return Promise.resolve(null);
+    if (posterAccentCache.has(src)) return posterAccentCache.get(src);
+    const p = new Promise(resolve => {
+        const img = new Image();
+        img.crossOrigin = 'anonymous';
+        img.onload = () => {
+            try {
+                const W = 32, H = 48;
+                const c = document.createElement('canvas');
+                c.width = W; c.height = H;
+                const ctx = c.getContext('2d', { willReadFrequently: true });
+                ctx.drawImage(img, 0, 0, W, H);
+                const y0 = Math.floor(H * 0.6);
+                const d = ctx.getImageData(0, y0, W, H - y0).data;
+                let r = 0, g = 0, b = 0, n = 0;
+                for (let i = 0; i < d.length; i += 4) {
+                    if (d[i + 3] < 128) continue;
+                    r += d[i]; g += d[i + 1]; b += d[i + 2]; n++;
+                }
+                resolve(n ? [Math.round(r / n), Math.round(g / n), Math.round(b / n)] : null);
+            } catch (e) { resolve(null); }
+        };
+        img.onerror = () => resolve(null);
+        img.src = src;
+    });
+    posterAccentCache.set(src, p);
+    return p;
+}
+
+let posterLabelGlowHex = null; // null = Auto (poster-er rong), na hole admin-er set kora hex
+const SITE_SETTING_POSTER_GLOW = 'poster_label_glow';
+
+function hexToRgbArr(hex) {
+    const n = parseInt(String(hex).slice(1), 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+function setPosterLabelGlowVars(tag, g) {
+    const [r, gg, b] = g;
+    const set = (k, v) => tag.style.setProperty(k, v);
+    set('--pl-glow1', `rgba(${r},${gg},${b},0.45)`);
+    set('--pl-glow2', `rgba(${r},${gg},${b},0.25)`);
+    set('--pl-glow3', `rgba(${r},${gg},${b},0.15)`);
+}
+
+function paintPosterLabelAccent(tag, rgb) {
+    const [r, g, b] = rgb;
+    tag.dataset.plRgb = rgb.join(',');
+    const mix = (c, t, k) => Math.round(c + (t - c) * k);
+    const light = [mix(r, 255, 0.35), mix(g, 255, 0.35), mix(b, 255, 0.35)];
+    const set = (k, v) => tag.style.setProperty(k, v);
+    // Transparent (glass) label: poster-er rong-i bhitor theke dekha jay
+    set('--pl-bg1', `rgba(${light.join(',')},0.28)`);
+    set('--pl-bg2', `rgba(${r},${g},${b},0.42)`);
+    set('--pl-text', '#ffffff');
+    // Glow priority: content-er nijer rong > global rong > poster-er rong
+    const custom = tag.dataset.glow || posterLabelGlowHex;
+    setPosterLabelGlowVars(tag, custom ? hexToRgbArr(custom) : rgb);
+}
+
+function paintPosterLabelAccents() {
+    document.querySelectorAll('.poster-label-tag:not([data-accent-done])').forEach(tag => {
+        tag.dataset.accentDone = '1';
+        if (tag.dataset.glow) setPosterLabelGlowVars(tag, hexToRgbArr(tag.dataset.glow));
+        let el = tag.parentElement, img = null;
+        for (let i = 0; i < 4 && el && !img; i++) {
+            img = el.querySelector('img');
+            el = el.parentElement;
+        }
+        if (!img) return;
+        getPosterAccentColor(img.currentSrc || img.src).then(rgb => {
+            if (rgb) paintPosterLabelAccent(tag, rgb);
+        });
+    });
+}
+
+// Admin-er set kora glow color: site_settings table theke (sob viewer-er jonno)
+function syncPosterLabelGlowControls() {
+    const auto = document.getElementById('plGlowAutoInput');
+    const color = document.getElementById('plGlowColorInput');
+    if (auto) auto.checked = !posterLabelGlowHex;
+    if (color && posterLabelGlowHex) color.value = posterLabelGlowHex;
+}
+
+function applyPosterLabelGlowSetting(hex) {
+    posterLabelGlowHex = /^#[0-9a-f]{6}$/i.test(hex || '') ? hex.toLowerCase() : null;
+    document.querySelectorAll('.poster-label-tag').forEach(tag => {
+        if (tag.dataset.plRgb) paintPosterLabelAccent(tag, tag.dataset.plRgb.split(',').map(Number));
+        else if (tag.dataset.glow || posterLabelGlowHex) setPosterLabelGlowVars(tag, hexToRgbArr(tag.dataset.glow || posterLabelGlowHex));
+    });
+    syncPosterLabelGlowControls();
+}
+
+async function loadPosterLabelGlowSetting() {
+    try {
+        const { data, error } = await supabaseClient
+            .from('site_settings').select('value').eq('key', SITE_SETTING_POSTER_GLOW).maybeSingle();
+        if (error) throw error;
+        applyPosterLabelGlowSetting(data && data.value ? data.value.color : null);
+    } catch (e) {
+        // table na thakle default (Auto) thakbe, page bhango hobe na
+        applyPosterLabelGlowSetting(null);
+    }
+}
+
+async function savePosterLabelGlowSetting() {
+    const btn = document.getElementById('plGlowSaveBtn');
+    const status = document.getElementById('plGlowStatus');
+    const auto = document.getElementById('plGlowAutoInput');
+    const color = document.getElementById('plGlowColorInput');
+    const hex = (auto && auto.checked) ? null : (color ? color.value : null);
+    if (btn) { btn.disabled = true; btn.textContent = 'Saving...'; }
+    try {
+        const { error } = await supabaseClient.from('site_settings').upsert(
+            { key: SITE_SETTING_POSTER_GLOW, value: { color: hex }, updated_at: new Date().toISOString() },
+            { onConflict: 'key' }
+        );
+        if (error) throw error;
+        applyPosterLabelGlowSetting(hex);
+        if (status) status.textContent = 'Saved';
+        showToast('✅ Label glow color saved');
+    } catch (e) {
+        if (status) status.textContent = 'Failed';
+        showToast('❌ Save hoy nai. site_settings SQL run kora ache ki check korun.', 'error');
+    } finally {
+        if (btn) { btn.disabled = false; btn.textContent = 'Save glow'; }
+    }
+}
+
+function wirePosterLabelGlowControls() {
+    const auto = document.getElementById('plGlowAutoInput');
+    const btn = document.getElementById('plGlowSaveBtn');
+    if (auto) auto.addEventListener('change', () => {
+        const color = document.getElementById('plGlowColorInput');
+        if (color) color.disabled = auto.checked;
+    });
+    if (btn) btn.addEventListener('click', savePosterLabelGlowSetting);
+    const color = document.getElementById('plGlowColorInput');
+    if (color && auto) color.disabled = auto.checked;
+    syncPosterLabelGlowControls();
+}
+
+// Notun card render hole (page change, search, reload) label-er color-o bose
+let posterAccentRaf = 0;
+const posterAccentObserver = new MutationObserver(() => {
+    if (posterAccentRaf) return;
+    posterAccentRaf = requestAnimationFrame(() => { posterAccentRaf = 0; paintPosterLabelAccents(); });
+});
+function startPosterAccentObserver() {
+    if (document.body) posterAccentObserver.observe(document.body, { childList: true, subtree: true });
+}
+if (document.body) startPosterAccentObserver();
+else document.addEventListener('DOMContentLoaded', startPosterAccentObserver);
 
 // Poster label (thakle) + status tag (ONGOING / Uploading ...) - sob card/details-e ekshathe bosbe
 function buildStatusTagHTML(movie) {
@@ -13770,9 +13928,17 @@ function renderAdminPosterLabelList(filter) {
                     <label>From <input type="datetime-local" class="admin-posterlabel-from" value="${toLocalInputValue(movie.posterLabelStart)}"></label>
                     <label>Until (optional) <input type="datetime-local" class="admin-posterlabel-until" value="${toLocalInputValue(movie.posterLabelEnd)}"></label>
                 </div>
+                <div class="pl-row-glow">
+                    <label class="pl-glow-auto"><input type="checkbox" class="admin-posterlabel-glow-on"> Own glow color</label>
+                    <input type="color" class="admin-posterlabel-glow" value="${escapeAttr(/^#[0-9a-f]{6}$/i.test(movie.posterLabelGlow || '') ? movie.posterLabelGlow : '#ffb020')}">
+                </div>
                 <span class="admin-server-save-status" aria-live="polite"></span>
             </div>
         `;
+        const glowOn = card.querySelector('.admin-posterlabel-glow-on');
+        const glowInput = card.querySelector('.admin-posterlabel-glow');
+        glowOn.checked = /^#[0-9a-f]{6}$/i.test(movie.posterLabelGlow || '');
+        glowInput.disabled = !glowOn.checked;
         const textInput = card.querySelector('.admin-posterlabel-input');
         const fromInput = card.querySelector('.admin-posterlabel-from');
         const untilInput = card.querySelector('.admin-posterlabel-until');
@@ -13782,9 +13948,12 @@ function renderAdminPosterLabelList(filter) {
             saveAdminPosterLabel(movie, {
                 label: textInput.value.trim(),
                 start: fromInput.value,
-                until: untilInput.value
+                until: untilInput.value,
+                glow: glowOn.checked ? glowInput.value : null
             }, statusEl);
         };
+        glowOn.addEventListener('change', () => { glowInput.disabled = !glowOn.checked; autoSave(); });
+        glowInput.addEventListener('change', autoSave);
         // Text: type korar ektu pore (debounce) ba field chharle ba Enter chaple save. Time change holeo save.
         let timer = null;
         textInput.addEventListener('input', () => {
@@ -13814,13 +13983,15 @@ async function saveAdminPosterLabel(movie, state, statusEl) {
     // Label na thakle time-o rakha hobe na (label muchle time-o remove)
     const startIso = label && state.start ? new Date(state.start).toISOString() : null;
     const endIso = label && state.until ? new Date(state.until).toISOString() : null;
+    const glow = /^#[0-9a-f]{6}$/i.test(state.glow || '') ? state.glow.toLowerCase() : null;
     if (startIso && endIso && Date.parse(endIso) <= Date.parse(startIso)) {
         if (statusEl) { statusEl.className = 'admin-server-save-status err'; statusEl.textContent = 'Until must be after From'; }
         return false;
     }
     const same = (movie.posterLabel || null) === label
         && (movie.posterLabelStart ? new Date(movie.posterLabelStart).toISOString() : null) === startIso
-        && (movie.posterLabelEnd ? new Date(movie.posterLabelEnd).toISOString() : null) === endIso;
+        && (movie.posterLabelEnd ? new Date(movie.posterLabelEnd).toISOString() : null) === endIso
+        && (movie.posterLabelGlow || null) === glow;
     if (same) {
         if (statusEl) { statusEl.className = 'admin-server-save-status ok'; statusEl.textContent = 'Saved'; }
         return true;
@@ -13828,12 +13999,13 @@ async function saveAdminPosterLabel(movie, state, statusEl) {
     if (statusEl) { statusEl.className = 'admin-server-save-status'; statusEl.textContent = 'Saving...'; }
     try {
         const { error } = await supabaseClient.from('movies')
-            .update({ posterLabel: label, posterLabelStart: startIso, posterLabelEnd: endIso })
+            .update({ posterLabel: label, posterLabelStart: startIso, posterLabelEnd: endIso, posterLabelGlow: glow })
             .eq('id', movie.id);
         if (error) throw error;
         movie.posterLabel = label;
         movie.posterLabelStart = startIso;
         movie.posterLabelEnd = endIso;
+        movie.posterLabelGlow = glow;
         if (statusEl) { statusEl.classList.add('ok'); statusEl.textContent = 'Saved'; }
         showToast('Poster label saved for "' + (movie.title || 'this item') + '"');
         return true;

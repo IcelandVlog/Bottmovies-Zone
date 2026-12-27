@@ -6771,16 +6771,19 @@ html.light-mode .completed-card-tag { color: #15803d; background: rgba(255, 255,
 
 /* Poster label: poster-er upor-bama kone-te chhoto pill (admin "Poster Label" tab theke set hoy) */
 .poster-label-tag {
-    position: absolute; left: 10px; bottom: 10px; z-index: 4;
+    position: absolute; right: 10px; bottom: 10px; z-index: 4;
     max-width: calc(100% - 20px); padding: 4px 11px; border-radius: 999px;
     font-size: 10px; font-weight: 800; letter-spacing: .6px; text-transform: uppercase;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-    color: #1a1204; background: linear-gradient(135deg, #ffd166 0%, #ff9f1c 100%);
-    border: 1px solid rgba(255, 244, 214, 0.9);
-    box-shadow: 0 0 6px rgba(255, 196, 80, 0.85), 0 0 14px rgba(255, 159, 28, 0.6), 0 0 24px rgba(255, 140, 0, 0.35);
+    color: #ffffff;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
+    /* gaadh scrim upore, jate halka poster-e-o lekha porha jay; niche poster-er rong */
+    background: linear-gradient(rgba(8, 10, 16, 0.5), rgba(8, 10, 16, 0.5)), linear-gradient(135deg, var(--pl-bg1, rgba(255, 209, 102, 0.28)) 0%, var(--pl-bg2, rgba(255, 159, 28, 0.42)) 100%);
+    -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px);
+    border: 1px solid rgba(255, 255, 255, 0.35);
+    box-shadow: 0 0 6px var(--pl-glow1, rgba(255, 196, 80, 0.45)), 0 0 14px var(--pl-glow2, rgba(255, 159, 28, 0.25)), 0 0 24px var(--pl-glow3, rgba(255, 140, 0, 0.15));
     pointer-events: none;
 }
-html.light-mode .poster-label-tag { color: #1a1204; }
 .card-poster-side .poster-label-tag { z-index: 5; }
 
 /* Poster label: time-window er baire hole lukano */
@@ -6836,3 +6839,17 @@ html.light-mode .admin-stat-detail-controls select, html.light-mode .admin-stat-
 
 /* Dashboard detail panel: niche-e Recently Added / Top Views section theke ektu space */
 .admin-stat-detail { margin: 14px 0 22px; }
+
+/* Admin: Poster label glow color picker */
+.pl-glow-settings { margin: 0 0 12px; padding: 12px; border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 10px; }
+.pl-glow-head { font-weight: 700; margin-bottom: 8px; }
+.pl-glow-note { font-weight: 400; font-size: 12px; opacity: .7; }
+.pl-glow-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.pl-glow-auto { display: flex; gap: 6px; align-items: center; font-size: 13px; }
+#plGlowColorInput { width: 44px; height: 34px; padding: 2px; border: none; background: none; cursor: pointer; }
+#plGlowColorInput:disabled { opacity: .4; cursor: not-allowed; }
+.pl-glow-status { font-size: 12px; opacity: .85; }
+
+.pl-row-glow { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.pl-row-glow .admin-posterlabel-glow { width: 44px; height: 34px; padding: 2px; border: none; background: none; cursor: pointer; }
+.pl-row-glow .admin-posterlabel-glow:disabled { opacity: .4; cursor: not-allowed; }
